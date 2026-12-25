@@ -3080,3 +3080,562 @@ img.pixel-art {
     }
   }
 }
+
+/* ============================================================
+   ACE ATTORNEY-STYLE STORY CUTSCENES & BOSS RADIO CALLOUT
+   ============================================================ */
+
+@keyframes cutsceneFlash {
+  0% { opacity: 0.9; }
+  100% { opacity: 0; }
+}
+
+@keyframes cutsceneShake {
+  0%, 100% { transform: translate(0, 0); }
+  12% { transform: translate(-9px, 5px); }
+  25% { transform: translate(8px, -6px); }
+  38% { transform: translate(-7px, -4px); }
+  50% { transform: translate(7px, 5px); }
+  64% { transform: translate(-5px, 2px); }
+  78% { transform: translate(4px, -3px); }
+  90% { transform: translate(-2px, 1px); }
+}
+
+@keyframes shoutSlam {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(2.8) rotate(-14deg);
+  }
+  16% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.94) rotate(-8deg);
+  }
+  26% {
+    transform: translate(-50%, -50%) scale(1.06) rotate(-7deg);
+  }
+  38% {
+    transform: translate(-50%, -50%) scale(1) rotate(-7deg);
+  }
+  82% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1) rotate(-7deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -56%) scale(1.12) rotate(-6deg);
+  }
+}
+
+@keyframes talkingBob {
+  0%, 100% { transform: translateY(0) scale(1.04); }
+  50% { transform: translateY(-5px) scale(1.04); }
+}
+
+@keyframes arrowBlink {
+  0%, 100% { opacity: 1; transform: translateY(0); }
+  50% { opacity: 0.35; transform: translateY(3px); }
+}
+
+@keyframes radioSlideIn {
+  0% {
+    opacity: 0;
+    transform: translateX(36px);
+  }
+  10% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  88% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+
+.cutscene-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: auto;
+  overflow: hidden;
+  background:
+    linear-gradient(180deg, rgba(6, 8, 12, 0.72) 0%, rgba(6, 8, 12, 0.14) 28%, rgba(6, 8, 12, 0.2) 60%, rgba(6, 8, 12, 0.86) 100%);
+  cursor: pointer;
+}
+
+.cutscene-overlay::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(255, 255, 255, 0.025) 0,
+    rgba(255, 255, 255, 0.025) 1px,
+    transparent 1px,
+    transparent 4px
+  );
+  pointer-events: none;
+}
+
+.cutscene-overlay--shake {
+  animation: cutsceneShake 0.48s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+.cutscene-flash {
+  position: absolute;
+  inset: 0;
+  background: #ffffff;
+  pointer-events: none;
+  z-index: 64;
+  animation: cutsceneFlash 0.38s ease-out forwards;
+}
+
+.cutscene-topbar {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding:
+    calc(14px + env(safe-area-inset-top))
+    calc(18px + env(safe-area-inset-right))
+    10px
+    calc(18px + env(safe-area-inset-left));
+  background: linear-gradient(180deg, rgba(6, 8, 12, 0.88), transparent);
+}
+
+.cutscene-chapter-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.cutscene-chapter-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  background: rgba(132, 204, 22, 0.16);
+  border: 2px solid var(--toxic);
+  border-radius: 3px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--toxic-bright);
+  box-shadow: 0 0 14px rgba(132, 204, 22, 0.25);
+}
+
+.cutscene-progress {
+  font-family: var(--font-display);
+  font-size: 10px;
+  color: #cbd5e1;
+  padding: 4px 8px;
+  background: rgba(12, 14, 18, 0.82);
+  border: 1px solid var(--border-mid);
+  border-radius: 3px;
+}
+
+.cutscene-skip-btn {
+  flex-shrink: 0;
+  z-index: 6;
+}
+
+/* Left & Right Bust Stage */
+.cutscene-stage {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: 0 calc(28px + env(safe-area-inset-right)) 0 calc(28px + env(safe-area-inset-left));
+  pointer-events: none;
+  min-height: 0;
+}
+
+.cutscene-bust-slot {
+  position: relative;
+  width: clamp(168px, 24vw, 248px);
+  height: clamp(168px, 24vw, 248px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  transition: opacity 0.22s ease, filter 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: bottom center;
+  margin-bottom: -10px;
+}
+
+.cutscene-bust-slot--empty {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cutscene-bust-slot--active {
+  opacity: 1;
+  filter: drop-shadow(0 0 24px rgba(132, 204, 22, 0.28)) drop-shadow(0 12px 24px rgba(0, 0, 0, 0.8));
+  transform: translateY(0) scale(1.04);
+  z-index: 3;
+}
+
+.cutscene-bust-slot--talking {
+  animation: talkingBob 0.26s ease-in-out infinite;
+}
+
+.cutscene-bust-slot--dim {
+  opacity: 0.42;
+  filter: brightness(0.5) saturate(0.45);
+  transform: translateY(10px) scale(0.92);
+  z-index: 2;
+}
+
+.cutscene-bust-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: bottom center;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.cutscene-bust-slot--right .cutscene-bust-img {
+  transform: scaleX(-1);
+}
+
+/* Dramatic Ace Attorney Shout Stamp */
+.cutscene-shout {
+  position: fixed;
+  top: 40%;
+  left: 50%;
+  z-index: 66;
+  padding: 14px 32px;
+  font-family: var(--font-ui);
+  font-size: clamp(32px, 6.4vw, 68px);
+  font-weight: 700;
+  font-style: italic;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #fffbe6;
+  background: linear-gradient(135deg, #dc2626 0%, #991b1b 60%, #7f1d1d 100%);
+  border: 5px solid #fde047;
+  box-shadow:
+    0 0 0 4px #180606,
+    0 16px 40px rgba(0, 0, 0, 0.85),
+    0 0 45px rgba(251, 191, 36, 0.65);
+  text-shadow:
+    0 4px 0 #450a0a,
+    0 0 22px rgba(253, 224, 71, 0.85);
+  white-space: nowrap;
+  pointer-events: none;
+  animation: shoutSlam 1.25s cubic-bezier(0.2, 0.9, 0.25, 1) forwards;
+}
+
+/* Courtroom Tactical Dialogue Box */
+.cutscene-dialogue-wrap {
+  position: relative;
+  z-index: 5;
+  padding:
+    0
+    calc(20px + env(safe-area-inset-right))
+    calc(18px + env(safe-area-inset-bottom))
+    calc(20px + env(safe-area-inset-left));
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.cutscene-dialogue-box {
+  position: relative;
+  width: min(920px, 100%);
+  min-height: 128px;
+  padding: 20px 24px 16px;
+  background: linear-gradient(180deg, rgba(16, 21, 30, 0.96) 0%, rgba(9, 12, 18, 0.98) 100%);
+  border: 3px solid var(--border-bright);
+  border-radius: var(--radius-sm);
+  box-shadow:
+    0 12px 36px rgba(0, 0, 0, 0.82),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cutscene-nameplate {
+  position: absolute;
+  top: -19px;
+  left: 16px;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 14px;
+  border-radius: 3px;
+  background: #141a24;
+  border: 2px solid var(--toxic);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65);
+}
+
+.cutscene-speaker-name {
+  font-family: var(--font-ui);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-main);
+}
+
+.cutscene-speaker-role {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.cutscene-text {
+  margin: 4px 0 0;
+  font-size: clamp(16px, 2.2vw, 20px);
+  font-weight: 600;
+  line-height: 1.42;
+  color: #f8fafc;
+  min-height: 54px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+
+.cutscene-box-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.cutscene-next-arrow {
+  font-size: 14px;
+  color: var(--toxic-bright);
+  animation: arrowBlink 0.9s ease-in-out infinite;
+}
+
+/* Mid-run Boss Radio Callout (non-blocking) */
+.hud-radio-callout {
+  position: fixed;
+  right: calc(16px + env(safe-area-inset-right));
+  bottom: calc(46px + env(safe-area-inset-bottom));
+  z-index: 16;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(370px, calc(100vw - 32px));
+  padding: 8px 12px 8px 8px;
+  background: linear-gradient(135deg, rgba(16, 22, 30, 0.94), rgba(10, 12, 16, 0.94));
+  border: 2px solid var(--crimson);
+  border-left-width: 5px;
+  border-radius: var(--radius-sm);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.78), 0 0 18px rgba(220, 38, 38, 0.3);
+  pointer-events: none;
+}
+
+.hud-radio-callout--active {
+  animation: radioSlideIn 3.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.hud-radio-portrait {
+  width: 56px;
+  height: 56px;
+  border-radius: 4px;
+  background: #0a0d12;
+  border: 2px solid var(--crimson);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.hud-radio-portrait img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+}
+
+.hud-radio-content {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.hud-radio-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hud-radio-tag {
+  padding: 1px 5px;
+  border-radius: 2px;
+  background: rgba(220, 38, 38, 0.25);
+  border: 1px solid var(--crimson-bright);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #fecaca;
+}
+
+.hud-radio-name {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--gold-bright);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hud-radio-text {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #f1f5f9;
+}
+
+/* Setup Stage Replay Story button & Story toggle */
+.stage-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.stage-replay-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  background: rgba(12, 14, 18, 0.85);
+  border: 1px solid var(--border-mid);
+  font-size: 13px;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: border-color 0.12s, background-color 0.12s, transform 0.1s;
+}
+
+.stage-replay-btn:hover {
+  border-color: var(--gold);
+  background: rgba(245, 158, 11, 0.2);
+  transform: scale(1.08);
+}
+
+/* Cutscene Responsive: Android Portrait */
+@media (max-width: 640px) {
+  .cutscene-stage {
+    padding: 0 10px;
+  }
+
+  .cutscene-bust-slot {
+    width: clamp(132px, 42vw, 178px);
+    height: clamp(132px, 42vw, 178px);
+    margin-bottom: -6px;
+  }
+
+  .cutscene-dialogue-wrap {
+    padding:
+      0
+      calc(10px + env(safe-area-inset-right))
+      calc(12px + env(safe-area-inset-bottom))
+      calc(10px + env(safe-area-inset-left));
+  }
+
+  .cutscene-dialogue-box {
+    min-height: 118px;
+    padding: 18px 14px 12px;
+  }
+
+  .cutscene-speaker-name {
+    font-size: 14px;
+  }
+
+  .cutscene-text {
+    font-size: 15px;
+    min-height: 48px;
+  }
+
+  .hud-radio-callout {
+    bottom: calc(64px + env(safe-area-inset-bottom));
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: calc(100vw - 24px);
+  }
+
+  @keyframes radioSlideIn {
+    0% {
+      opacity: 0;
+      transform: translate(-50%, 24px);
+    }
+    10% {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+    88% {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+    100% {
+      opacity: 0;
+      transform: translate(-50%, 16px);
+    }
+  }
+}
+
+/* Cutscene Responsive: Android Landscape */
+@media (max-height: 500px) {
+  .cutscene-topbar {
+    padding: 6px calc(14px + env(safe-area-inset-right)) 4px calc(14px + env(safe-area-inset-left));
+  }
+
+  .cutscene-bust-slot {
+    width: 140px;
+    height: 140px;
+    margin-bottom: -8px;
+  }
+
+  .cutscene-dialogue-wrap {
+    padding:
+      0
+      calc(14px + env(safe-area-inset-right))
+      calc(8px + env(safe-area-inset-bottom))
+      calc(14px + env(safe-area-inset-left));
+  }
+
+  .cutscene-dialogue-box {
+    min-height: 92px;
+    padding: 14px 16px 10px;
+    gap: 4px;
+  }
+
+  .cutscene-text {
+    font-size: 14px;
+    line-height: 1.3;
+    min-height: 36px;
+  }
+
+  .cutscene-shout {
+    font-size: 32px;
+    padding: 8px 20px;
+  }
+}

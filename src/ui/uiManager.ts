@@ -1,5 +1,6 @@
 import type {
   AchievementUnlockNotice,
+  BossRadioCallout,
   CharacterId,
   ChestReward,
   DifficultyId,
@@ -11,9 +12,12 @@ import type {
   RunSummary,
   SaveData,
   StageId,
+  StoryScene,
+  StorySpeakerId,
   UpgradeId,
   WeaponInstance,
 } from '../game/types';
+import { CutsceneView, type PortraitProvider } from './cutscene';
 import { HudView, type InputHintMode } from './hud';
 import type { IconProvider } from './icons';
 import { MenusView, type MenuScreen } from './menus';
@@ -21,6 +25,7 @@ import { ModalsView } from './modals';
 
 export type { InputHintMode } from './hud';
 export type { IconProvider } from './icons';
+export type { PortraitProvider } from './cutscene';
 
 export interface UIManagerCallbacks {
   onStartRun: (characterId: CharacterId, stageId: StageId, difficultyId: DifficultyId) => void;
@@ -38,6 +43,10 @@ export interface UIManagerCallbacks {
   onCycleCamera?: () => void;
   onToggleFullscreen?: () => void;
   onInstallPwa?: () => void;
+  onToggleStory?: () => void;
+  onWatchStory?: (stageId: StageId, charId: CharacterId) => void;
+  onCutsceneVoiceBlip?: (speaker: StorySpeakerId) => void;
+  onCutsceneSlam?: () => void;
   onUiClick?: () => void;
   onChestTick?: () => void;
   onChestReveal?: (hasEvolution: boolean) => void;
@@ -48,9 +57,11 @@ const HUD_THROTTLE_MS = 80;
 export class UIManager {
   private readonly root: HTMLElement;
   private readonly callbacks: UIManagerCallbacks;
+  private readonly portraits: PortraitProvider | null;
   private readonly hud: HudView;
   private readonly menus: MenusView;
   private readonly modals: ModalsView;
+  private readonly cutscene: CutsceneView;
 
   private phase: GamePhase = 'menu';
   private lastHudPushTime = 0;
@@ -61,10 +72,12 @@ export class UIManager {
   constructor(
     root: HTMLElement,
     icons: IconProvider,
-    callbacks: UIManagerCallbacks
+    callbacks: UIManagerCallbacks,
+    portraits?: PortraitProvider
   ) {
     this.root = root;
     this.callbacks = callbacks;
+    this.portraits = portraits ?? null;
 
     const click = () => this.callbacks.onUiClick?.();
 
@@ -100,10 +113,18 @@ export class UIManager {
         click();
         this.callbacks.onToggleMute();
       },
+      onToggleStory: () => this.callbacks.onToggleStory?.(),
+      onWatchStory: (stageId, charId) => this.callbacks.onWatchStory?.(stageId, charId),
       onInstallPwa: () => {
         click();
         this.callbacks.onInstallPwa?.();
       },
+      onUiClick: click,
+    });
+
+    this.cutscene = new CutsceneView(portraits, {
+      onVoiceBlip: (speaker) => this.callbacks.onCutsceneVoiceBlip?.(speaker),
+      onSlam: () => this.callbacks.onCutsceneSlam?.(),
       onUiClick: click,
     });
 
@@ -124,7 +145,12 @@ export class UIManager {
     });
 
     this.root.innerHTML = '';
-    this.root.append(this.hud.element, this.menus.element, this.modals.element);
+    this.root.append(
+      this.hud.element,
+      this.menus.element,
+      this.modals.element,
+      this.cutscene.element
+    );
 
     this.keydownHandler = (e: KeyboardEvent) => this.handleKeyDown(e);
     window.addEventListener('keydown', this.keydownHandler);
@@ -137,9 +163,23 @@ export class UIManager {
   public setPhase(phase: GamePhase): void {
     this.phase = phase;
 
+    if (phase === 'cutscene') {
+      this.hud.hide();
+      this.hud.clearWaveAlert();
+      this.hud.clearRadioCallout();
+      this.menus.hide();
+      this.modals.hide();
+      return;
+    }
+
+    if (this.cutscene.isActive()) {
+      this.cutscene.hide();
+    }
+
     if (phase === 'menu') {
       this.hud.hide();
       this.hud.clearWaveAlert();
+      this.hud.clearRadioCallout();
       this.modals.hide();
       this.menus.show();
       this.lastHudKey = '';
@@ -186,6 +226,31 @@ export class UIManager {
 
   public showAchievementToast(notice: AchievementUnlockNotice): void {
     this.hud.showAchievementToast(notice);
+  }
+
+  public showCutscene(scene: StoryScene, onDone: () => void): void {
+    this.phase = 'cutscene';
+    this.hud.hide();
+    this.hud.clearWaveAlert();
+    this.hud.clearRadioCallout();
+    this.menus.hide();
+    this.modals.hide();
+    this.cutscene.show(scene, onDone);
+  }
+
+  public advanceCutscene(): void {
+    this.cutscene.advance();
+  }
+
+  public skipCutscene(): void {
+    this.cutscene.skip();
+  }
+
+  public showRadioCallout(callout: BossRadioCallout): void {
+    const bustUrl = this.portraits
+      ? this.portraits.getBustUrl(callout.speaker, callout.emotion, true)
+      : '';
+    this.hud.showRadioCallout(callout, bustUrl);
   }
 
   public showLevelUp(options: LevelUpOption[], rerollsLeft: number): void {
@@ -236,6 +301,7 @@ export class UIManager {
     this.hud.setInputHintMode(mode, controllerLabel);
     this.menus.setInputHintMode(mode, controllerLabel);
     this.modals.setInputHintMode(mode);
+    this.cutscene.setInputMode(mode);
   }
 
   public setFullscreenSupported(supported: boolean): void {
@@ -255,6 +321,22 @@ export class UIManager {
 
     const activeTag = (document.activeElement as HTMLElement | null)?.tagName;
     if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+
+    // Ace Attorney Cutscene: Space / Enter advances, Escape skips
+    if (this.phase === 'cutscene' && this.cutscene.isActive()) {
+      if (e.code === 'Space' || e.code === 'Enter') {
+        e.preventDefault();
+        this.cutscene.advance();
+        return;
+      }
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        this.callbacks.onUiClick?.();
+        this.cutscene.skip();
+        return;
+      }
+      return;
+    }
 
     // Level-up quick select: 1-4
     if (this.phase === 'levelup' && this.modals.getActiveModal() === 'levelup') {
@@ -316,5 +398,6 @@ export class UIManager {
     window.removeEventListener('keydown', this.keydownHandler);
     this.hud.dispose();
     this.modals.dispose();
+    this.cutscene.dispose();
   }
 }

@@ -12,6 +12,7 @@ Juego de supervivencia de hordas **3D WebGL (low-poly / voxel isométrico)** est
 - **3 dificultades**: **Supervivencia** (`×1.0` Chatarra), **Apocalipsis** (`×1.35`) y **Pesadilla** (`×1.8`, desbloqueable por logro).
 - **12 armas base y 12 evoluciones devastadoras (24 total)** al combinar el arma a nivel 8 con su pasiva correspondiente y abrir un cofre de jefe.
 - **12 objetos pasivos**, **12 logros desbloqueables**, **12 mejoras permanentes** en la Armería (incluyendo *Desfibrilador* y *Arsenal Extra*), barriles/cajas destructibles y jefes finales.
+- **Escenas de historia estilo *Ace Attorney***: introducciones dramáticas para los 4 capítulos, retratos pixel-art animados con expresiones y voces sintéticas, epílogos de victoria y avisos de radio en combate al aparecer cada jefe (activables/desactivables con `Historia: SÍ/NO` y repetibles desde `🎬`).
 - **Tienda de mejoras permanentes** guardada en `localStorage` usando chatarra (`scrap`).
 - **Controles táctiles** (joystick virtual) para móvil y pantalla completa adaptable.
 
@@ -20,8 +21,8 @@ Juego de supervivencia de hordas **3D WebGL (low-poly / voxel isométrico)** est
 | Acción | Escritorio | Móvil / Táctil (Android) | Control Xbox (PC / Bluetooth) |
 | --- | --- | --- | --- |
 | Moverse | `WASD` o flechas | Joystick virtual (arrastra) | Stick izquierdo (analógico) o D-Pad |
-| Confirmar / Saltar cofre | Clic / `Space` / `Enter` | Toque | `A` |
-| Volver / Cerrar / Reanudar | `Esc` | Botón | `B` |
+| Confirmar / Avanzar historia / Saltar cofre | Clic / `Space` / `Enter` | Toque | `A` |
+| Volver / Saltar escena / Reanudar | `Esc` | Botón | `B` |
 | Relanzar (subida de nivel) | Clic en Relanzar | Toque en Relanzar | `X` |
 | Pausa | `Esc` o `P` | Botón de pausa en HUD | `Start / Menu` |
 | Cambiar cámara 3D | `C` o botón `3D` | Botón `3D` en HUD | `Y` o `RB` |

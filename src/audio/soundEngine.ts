@@ -1,7 +1,14 @@
 // Zero-dependency procedural Web Audio API synthesizer for Outbreak Survivors.
 // Safely auto-resumes on first user gesture and never throws if audio is unavailable.
 
+import type { StorySpeakerId } from '../game/types';
+
 export type XpGemTier = 'small' | 'medium' | 'large' | 'mega';
+
+const BRIEFING_BASS_PATTERN = [
+  45, 0, 0, 45, 48, 0, 43, 0,
+  41, 0, 0, 41, 43, 0, 40, 0,
+];
 
 const PENTATONIC_RATIOS = [
   1.0,      // D5
@@ -46,6 +53,10 @@ export class SoundEngine {
   private musicPlaying = false;
   private musicTimerId: number | null = null;
   private musicStep = 0;
+
+  private briefingPlaying = false;
+  private briefingTimerId: number | null = null;
+  private briefingStep = 0;
 
   private xpStreak = 0;
   private lastXpTime = 0;
@@ -92,6 +103,7 @@ export class SoundEngine {
   }
 
   public startMusic(): void {
+    this.stopBriefingMusic();
     if (this.musicPlaying) return;
     this.musicPlaying = true;
     this.musicStep = 0;
@@ -114,8 +126,31 @@ export class SoundEngine {
     }
   }
 
+  public startBriefingMusic(): void {
+    this.stopMusic();
+    if (this.briefingPlaying) return;
+    this.briefingPlaying = true;
+    this.briefingStep = 0;
+
+    if (this.briefingTimerId !== null) {
+      window.clearInterval(this.briefingTimerId);
+    }
+    this.briefingTimerId = window.setInterval(() => {
+      this.tickBriefingMusic();
+    }, 240); // Tense Investigation / Briefing pulse
+  }
+
+  public stopBriefingMusic(): void {
+    this.briefingPlaying = false;
+    if (this.briefingTimerId !== null) {
+      window.clearInterval(this.briefingTimerId);
+      this.briefingTimerId = null;
+    }
+  }
+
   public dispose(): void {
     this.stopMusic();
+    this.stopBriefingMusic();
     if (this.ctx) {
       try {
         void this.ctx.close().catch(() => {});
@@ -772,6 +807,206 @@ export class SoundEngine {
     gain.connect(this.sfxGain);
     osc.start(now);
     osc.stop(now + 0.055);
+  }
+
+  // --- Story Cutscenes (Ace Attorney Blips & Dramatic Slam) ---
+
+  public playVoiceBlip(speaker: StorySpeakerId): void {
+    if (!this.canPlay('voiceBlip', 52)) return;
+    const ctx = this.getActiveCtx();
+    if (!ctx || !this.sfxGain) return;
+
+    const now = ctx.currentTime;
+    const jitter = 0.94 + Math.random() * 0.12;
+
+    if (speaker === 'command') {
+      // Filtered radio blip + faint static burst
+      const osc = ctx.createOscillator();
+      const bp = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(430 * jitter, now);
+      bp.type = 'bandpass';
+      bp.frequency.value = 1150;
+      bp.Q.value = 2.4;
+      gain.gain.setValueAtTime(0.09, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.042);
+      osc.connect(bp);
+      bp.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(now);
+      osc.stop(now + 0.046);
+
+      if (this.noiseBuffer) {
+        const src = ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const nBp = ctx.createBiquadFilter();
+        nBp.type = 'bandpass';
+        nBp.frequency.value = 1900;
+        const nGain = ctx.createGain();
+        nGain.gain.setValueAtTime(0.035, now);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
+        src.connect(nBp);
+        nBp.connect(nGain);
+        nGain.connect(this.sfxGain);
+        src.start(now);
+        src.stop(now + 0.04);
+      }
+      return;
+    }
+
+    if (speaker === 'patient_zero') {
+      // Ominous detuned monster growl blip
+      const osc1 = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc1.type = 'sawtooth';
+      osc2.type = 'square';
+      osc1.frequency.setValueAtTime(135 * jitter, now);
+      osc2.frequency.setValueAtTime(124 * jitter, now);
+      filter.type = 'lowpass';
+      filter.frequency.value = 480;
+      gain.gain.setValueAtTime(0.11, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.068);
+      osc1.connect(filter);
+      osc2.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.sfxGain);
+      osc1.start(now);
+      osc2.start(now);
+      osc1.stop(now + 0.072);
+      osc2.stop(now + 0.072);
+      return;
+    }
+
+    const basePitch: Record<'elena' | 'marcus' | 'lin' | 'rico', number> = {
+      elena: 560,
+      marcus: 235,
+      lin: 690,
+      rico: 620,
+    };
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = speaker === 'marcus' ? 'sawtooth' : speaker === 'lin' ? 'sine' : 'triangle';
+    const f = basePitch[speaker] * jitter;
+    osc.frequency.setValueAtTime(f, now);
+    osc.frequency.exponentialRampToValueAtTime(f * 0.92, now + 0.036);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(speaker === 'marcus' ? 0.085 : 0.1, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.044);
+
+    if (speaker === 'marcus') {
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 820;
+      osc.connect(lp);
+      lp.connect(gain);
+    } else {
+      osc.connect(gain);
+    }
+    gain.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.048);
+  }
+
+  public playStorySlam(): void {
+    const ctx = this.getActiveCtx();
+    if (!ctx || !this.sfxGain) return;
+
+    const now = ctx.currentTime;
+    // Heavy sub desk-slam thud
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(160, now);
+    sub.frequency.exponentialRampToValueAtTime(36, now + 0.24);
+    subGain.gain.setValueAtTime(0.4, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    sub.connect(subGain);
+    subGain.connect(this.sfxGain);
+    sub.start(now);
+    sub.stop(now + 0.3);
+
+    // Percussive snap noise
+    if (this.noiseBuffer) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1400, now);
+      bp.Q.value = 1.1;
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.32, now);
+      nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      src.connect(bp);
+      bp.connect(nGain);
+      nGain.connect(this.sfxGain);
+      src.start(now);
+      src.stop(now + 0.16);
+    }
+
+    // Tense dramatic minor chord brass stab (D minor)
+    [293.66, 349.23, 440.0].forEach((freq) => {
+      const osc = ctx.createOscillator();
+      const lp = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, now);
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(2200, now);
+      lp.frequency.exponentialRampToValueAtTime(560, now + 0.42);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.085, now + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(this.sfxGain!);
+      osc.start(now);
+      osc.stop(now + 0.48);
+    });
+  }
+
+  private tickBriefingMusic(): void {
+    if (!this.briefingPlaying || this.muted) return;
+    const ctx = this.getActiveCtx();
+    if (!ctx || !this.musicGain) return;
+
+    const now = ctx.currentTime;
+    const idx = this.briefingStep % BRIEFING_BASS_PATTERN.length;
+    this.briefingStep++;
+
+    const note = BRIEFING_BASS_PATTERN[idx];
+    if (note > 0) {
+      const osc = ctx.createOscillator();
+      const lp = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(midiToFreq(note), now);
+      lp.type = 'lowpass';
+      lp.frequency.value = 340;
+      gain.gain.setValueAtTime(0.18, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+      osc.connect(lp);
+      lp.connect(gain);
+      gain.connect(this.musicGain);
+      osc.start(now);
+      osc.stop(now + 0.36);
+    }
+
+    // Sparse moody tactical sonar blip
+    if (idx === 0 || idx === 10) {
+      const ping = ctx.createOscillator();
+      const pGain = ctx.createGain();
+      ping.type = 'sine';
+      ping.frequency.setValueAtTime(idx === 0 ? 880 : 659.25, now);
+      pGain.gain.setValueAtTime(0.055, now);
+      pGain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+      ping.connect(pGain);
+      pGain.connect(this.musicGain);
+      ping.start(now);
+      ping.stop(now + 0.38);
+    }
   }
 
   // --- Background Dark Retro-Industrial Music ---

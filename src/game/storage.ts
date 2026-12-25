@@ -123,6 +123,8 @@ export function createDefaultSave(): SaveData {
     evolutionsCount: 0,
     totalScrapEarned: 0,
     maxSurvivalSec: 0,
+    storyEnabled: true,
+    seenStories: [],
   };
 }
 
@@ -223,6 +225,10 @@ function sanitizeSave(raw: unknown): SaveData {
     evolutionsCount: safeNonNegInt(obj.evolutionsCount, 0),
     totalScrapEarned,
     maxSurvivalSec,
+    storyEnabled: typeof obj.storyEnabled === 'boolean' ? obj.storyEnabled : true,
+    seenStories: Array.isArray(obj.seenStories)
+      ? Array.from(new Set(obj.seenStories.filter((s): s is string => typeof s === 'string' && s.length > 0)))
+      : [],
   };
 }
 
@@ -448,6 +454,27 @@ export function setMuted(data: SaveData, muted: boolean): SaveData {
   const next: SaveData = {
     ...data,
     muted: Boolean(muted),
+  };
+  saveData(next);
+  return next;
+}
+
+export function setStoryEnabled(data: SaveData, enabled: boolean): SaveData {
+  const next: SaveData = {
+    ...data,
+    storyEnabled: Boolean(enabled),
+  };
+  saveData(next);
+  return next;
+}
+
+export function markStorySeen(data: SaveData, sceneId: string): SaveData {
+  if (!sceneId || data.seenStories.includes(sceneId)) {
+    return data;
+  }
+  const next: SaveData = {
+    ...data,
+    seenStories: [...data.seenStories, sceneId],
   };
   saveData(next);
   return next;

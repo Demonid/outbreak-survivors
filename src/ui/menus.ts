@@ -42,6 +42,8 @@ export interface MenusCallbacks {
   onBuyUpgrade: (upgradeId: UpgradeId) => void;
   onRefundAll: () => void;
   onToggleMute: () => void;
+  onToggleStory?: () => void;
+  onWatchStory?: (stageId: StageId, characterId: CharacterId) => void;
   onInstallPwa?: () => void;
   onUiClick: () => void;
 }
@@ -410,7 +412,25 @@ export class MenusView {
     title.className = 'sub-title';
     title.textContent = 'Preparar Incursión';
     titleGroup.append(backBtn, title);
-    header.append(titleGroup, this.makeScrapBadge(save.scrap));
+    const headerRight = document.createElement('div');
+    headerRight.style.display = 'flex';
+    headerRight.style.alignItems = 'center';
+    headerRight.style.gap = '8px';
+    headerRight.style.flexWrap = 'wrap';
+
+    const storyOn = save.storyEnabled !== false;
+    const storyBtn = document.createElement('button');
+    storyBtn.type = 'button';
+    storyBtn.className = storyOn ? 'btn btn-secondary btn-sm' : 'btn btn-ghost btn-sm';
+    storyBtn.title = 'Activar o desactivar escenas de historia';
+    storyBtn.textContent = storyOn ? '📖 Historia: SÍ' : '📖 Historia: NO';
+    storyBtn.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.callbacks.onToggleStory?.();
+    });
+
+    headerRight.append(storyBtn, this.makeScrapBadge(save.scrap));
+    header.append(titleGroup, headerRight);
     panel.appendChild(header);
 
     // Body
@@ -586,17 +606,37 @@ export class MenusView {
       sName.textContent = unlocked ? stage.name : `🔒 ${stage.name}`;
       top.appendChild(sName);
 
+      const topActions = document.createElement('div');
+      topActions.className = 'stage-card-actions';
+
       if (mult > 1) {
         const bonus = document.createElement('span');
         bonus.className = 'pill pill--bonus';
         bonus.textContent = `+${Math.round((mult - 1) * 100)}% Chatarra`;
-        top.appendChild(bonus);
+        topActions.appendChild(bonus);
       } else if (selected) {
         const pill = document.createElement('span');
         pill.className = 'pill pill--new';
         pill.textContent = 'SELECCIONADO';
-        top.appendChild(pill);
+        topActions.appendChild(pill);
       }
+
+      if (unlocked) {
+        const replayBtn = document.createElement('button');
+        replayBtn.type = 'button';
+        replayBtn.className = 'stage-replay-btn';
+        replayBtn.title = `Ver cinemática de ${stage.name}`;
+        replayBtn.setAttribute('aria-label', `Ver cinemática de ${stage.name}`);
+        replayBtn.textContent = '🎬';
+        replayBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.callbacks.onUiClick();
+          this.callbacks.onWatchStory?.(id, this.selectedCharacter);
+        });
+        topActions.appendChild(replayBtn);
+      }
+
+      top.appendChild(topActions);
 
       const desc = document.createElement('p');
       desc.className = 'stage-desc';
@@ -691,7 +731,25 @@ export class MenusView {
     title.className = 'sub-title';
     title.textContent = 'Armería — Mejoras Permanentes';
     titleGroup.append(backBtn, title);
-    header.append(titleGroup, this.makeScrapBadge(save.scrap));
+    const headerRight = document.createElement('div');
+    headerRight.style.display = 'flex';
+    headerRight.style.alignItems = 'center';
+    headerRight.style.gap = '8px';
+    headerRight.style.flexWrap = 'wrap';
+
+    const storyOn = save.storyEnabled !== false;
+    const storyBtn = document.createElement('button');
+    storyBtn.type = 'button';
+    storyBtn.className = storyOn ? 'btn btn-secondary btn-sm' : 'btn btn-ghost btn-sm';
+    storyBtn.title = 'Activar o desactivar escenas de historia';
+    storyBtn.textContent = storyOn ? '📖 Historia: SÍ' : '📖 Historia: NO';
+    storyBtn.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.callbacks.onToggleStory?.();
+    });
+
+    headerRight.append(storyBtn, this.makeScrapBadge(save.scrap));
+    header.append(titleGroup, headerRight);
     panel.appendChild(header);
 
     const body = document.createElement('div');

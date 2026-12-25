@@ -100,12 +100,45 @@ export type AchievementId =
 
 export type GamePhase =
   | 'menu'
+  | 'cutscene'
   | 'playing'
   | 'levelup'
   | 'chest'
   | 'paused'
   | 'gameover'
   | 'victory';
+
+export type StorySpeakerId = CharacterId | 'command' | 'patient_zero';
+
+export type StoryEmotion = 'neutral' | 'alert' | 'angry' | 'smirk' | 'shock' | 'radio';
+
+export interface StoryLine {
+  speaker: StorySpeakerId;
+  speakerName: string;
+  roleTag?: string;
+  side: 'left' | 'right';
+  emotion: StoryEmotion;
+  text: string;
+  shout?: string;
+  shake?: boolean;
+  flash?: boolean;
+  accentColor?: string;
+}
+
+export interface StoryScene {
+  id: string;
+  chapterTag: string;
+  title: string;
+  stageId: StageId;
+  lines: StoryLine[];
+}
+
+export interface BossRadioCallout {
+  speaker: StorySpeakerId;
+  speakerName: string;
+  emotion: StoryEmotion;
+  text: string;
+}
 
 export interface PlayerStats {
   maxHp: number;
@@ -435,6 +468,8 @@ export interface SaveData {
   evolutionsCount: number;
   totalScrapEarned: number;
   maxSurvivalSec: number;
+  storyEnabled: boolean;
+  seenStories: string[];
 }
 
 export interface EngineCallbacks {

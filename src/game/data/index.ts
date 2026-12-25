@@ -5,3 +5,4 @@ export * from './enemies';
 export * from './waves';
 export * from './upgrades';
 export * from './achievements';
+export * from './story';

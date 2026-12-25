@@ -8,6 +8,8 @@ export interface GamepadCallbacks {
   onToggleMute: () => void;
   onUiAction?: () => void;
   onInputActive?: (label: string) => void;
+  onCutsceneAdvance?: () => void;
+  onCutsceneSkip?: () => void;
 }
 
 type NavDirection = 'up' | 'down' | 'left' | 'right' | null;
@@ -156,6 +158,20 @@ export class GamepadManager {
       }
       if (yPressed || rbPressed) {
         this.callbacks.onCycleCamera();
+      }
+      if (backPressed) {
+        this.callbacks.onToggleMute();
+      }
+    } else if (phase === 'cutscene') {
+      this.clearFocusElement();
+      this.navDir = null;
+      this.navRepeatTimer = 0;
+      this.callbacks.onMove(0, 0);
+
+      if (aPressed) {
+        this.callbacks.onCutsceneAdvance?.();
+      } else if (bPressed || startPressed) {
+        this.callbacks.onCutsceneSkip?.();
       }
       if (backPressed) {
         this.callbacks.onToggleMute();

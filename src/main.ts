@@ -3,15 +3,18 @@ import './styles/main.css';
 import { SoundEngine } from './audio/soundEngine';
 import { evaluateAchievements } from './game/data/achievements';
 import { getCharacterById } from './game/data/characters';
+import { getBossCallout, getStageIntroScene, getStageVictoryScene } from './game/data/story';
 import { getUpgradeById, getUpgradeCost } from './game/data/upgrades';
 import { GameEngine } from './game/engine/gameEngine';
 import {
   applyAchievements,
   buyUpgrade,
   loadSave,
+  markStorySeen,
   recordRunResult,
   refundAllUpgrades,
   setMuted,
+  setStoryEnabled,
   unlockCharacter,
 } from './game/storage';
 import type {
@@ -23,9 +26,11 @@ import type {
   RenderState,
   SaveData,
   StageId,
+  StoryScene,
   TouchJoystickState,
   UpgradeId,
 } from './game/types';
+import { PortraitAtlas } from './graphics/portraits';
 import { Renderer } from './graphics/renderer';
 import { SpriteAtlas } from './graphics/spriteAtlas';
 import { CAMERA_LABELS, type CameraMode } from './graphics3d/constants3d';
@@ -72,9 +77,16 @@ function bootstrap(): void {
   android.registerServiceWorker();
 
   const atlas = new SpriteAtlas();
+  const portraits = new PortraitAtlas();
   const sound = new SoundEngine(save.muted);
   const haptics = new Haptics();
   haptics.setEnabled(!save.muted);
+
+  let cutsceneActive = false;
+  let cutsceneStageId: StageId = 'highway';
+  let cutsceneCharId: CharacterId = 'elena';
+  let activeRunCharId: CharacterId = 'elena';
+  let lastBossUid: number | null = null;
 
   let renderer3d: Renderer3D | null = null;
   let renderer: GameRenderer;
@@ -210,6 +222,26 @@ function bootstrap(): void {
     ui.setInputHintMode(mode, nextLabel || undefined);
   };
 
+  const playCutscene = (scene: StoryScene, onComplete: () => void): void => {
+    cutsceneActive = true;
+    cutsceneStageId = scene.stageId;
+    sound.stopMusic();
+    sound.startBriefingMusic();
+    renderer3d?.setCutsceneMode(true);
+    joystickPointerId = null;
+    joystickState = null;
+    engine.setPointerJoystick(null);
+    engine.setGamepadMove(0, 0);
+    ui.showCutscene(scene, () => {
+      cutsceneActive = false;
+      renderer3d?.setCutsceneMode(false);
+      sound.stopBriefingMusic();
+      save = markStorySeen(save, scene.id);
+      ui.setSaveData(save);
+      onComplete();
+    });
+  };
+
   const cycleCamera = (): void => {
     if (!renderer3d) return;
     const next: CameraMode = renderer3d.cycleCameraMode();
@@ -244,13 +276,18 @@ function bootstrap(): void {
       }
     } else if (phase === 'menu') {
       sound.stopMusic();
+      if (!cutsceneActive) {
+        sound.stopBriefingMusic();
+      }
       void android.releaseWakeLock();
+      lastBossUid = null;
       joystickPointerId = null;
       joystickState = null;
       engine.setPointerJoystick(null);
     } else if (phase === 'gameover' || phase === 'victory') {
       sound.stopMusic();
       void android.releaseWakeLock();
+      lastBossUid = null;
       joystickPointerId = null;
       joystickState = null;
       engine.setPointerJoystick(null);
@@ -295,11 +332,20 @@ function bootstrap(): void {
       }
 
       ui.setSaveData(save);
-      ui.showGameOver({
+      const finalSummary = {
         ...summary,
         newRecord: summary.newRecord || newRecord,
         newlyUnlockedAchievements: [...runUnlockedNotices],
-      });
+      };
+
+      if (summary.victory && save.storyEnabled) {
+        cutsceneCharId = summary.characterId;
+        playCutscene(getStageVictoryScene(summary.stageId, summary.characterId), () => {
+          ui.showGameOver(finalSummary);
+        });
+      } else {
+        ui.showGameOver(finalSummary);
+      }
     },
     onPlaySfx: playSfxByName,
     onWaveAlert: (text) => ui.showWaveAlert(text),
@@ -318,14 +364,48 @@ function bootstrap(): void {
     },
   });
 
-  ui = new UIManager(uiRoot, atlas, {
-    onStartRun: (characterId: CharacterId, stageId: StageId, difficultyId?: DifficultyId) => {
-      runUnlockedNotices = [];
-      runUnlockedIds.clear();
-      sound.unlock();
-      sound.playUiClick();
-      engine.startRun(characterId, stageId, save, difficultyId ?? ui.getSelectedDifficulty());
-    },
+  ui = new UIManager(
+    uiRoot,
+    atlas,
+    {
+      onStartRun: (characterId: CharacterId, stageId: StageId, difficultyId?: DifficultyId) => {
+        runUnlockedNotices = [];
+        runUnlockedIds.clear();
+        lastBossUid = null;
+        activeRunCharId = characterId;
+        cutsceneCharId = characterId;
+        const resolvedDiff = difficultyId ?? ui.getSelectedDifficulty();
+        sound.unlock();
+        sound.playUiClick();
+        if (save.storyEnabled) {
+          playCutscene(getStageIntroScene(stageId, characterId), () => {
+            engine.startRun(characterId, stageId, save, resolvedDiff);
+          });
+        } else {
+          engine.startRun(characterId, stageId, save, resolvedDiff);
+        }
+      },
+      onToggleStory: () => {
+        sound.unlock();
+        sound.playUiClick();
+        save = setStoryEnabled(save, !save.storyEnabled);
+        ui.setSaveData(save);
+      },
+      onWatchStory: (stageId: StageId, characterId: CharacterId) => {
+        sound.unlock();
+        sound.playUiClick();
+        cutsceneCharId = characterId;
+        playCutscene(getStageIntroScene(stageId, characterId), () => {
+          ui.openMenuScreen('setup');
+        });
+      },
+      onCutsceneVoiceBlip: (speaker) => {
+        sound.playVoiceBlip(speaker);
+      },
+      onCutsceneSlam: () => {
+        sound.playStorySlam();
+        haptics.pulse('boss');
+      },
     onUnlockCharacter: (characterId: CharacterId) => {
       sound.unlock();
       const charDef = getCharacterById(characterId);
@@ -379,6 +459,7 @@ function bootstrap(): void {
     onRestart: () => {
       runUnlockedNotices = [];
       runUnlockedIds.clear();
+      lastBossUid = null;
       sound.unlock();
       sound.playUiClick();
       engine.restart();
@@ -417,7 +498,9 @@ function bootstrap(): void {
         haptics.pulse('chest');
       }
     },
-  });
+  },
+    portraits
+  );
 
   // Xbox / standard Gamepad manager
   gamepad = new GamepadManager(uiRoot, {
@@ -464,9 +547,15 @@ function bootstrap(): void {
     onInputActive: (label) => {
       setInputMode('gamepad', label || gamepad.getLabel());
     },
+    onCutsceneAdvance: () => {
+      if (cutsceneActive) ui.advanceCutscene();
+    },
+    onCutsceneSkip: () => {
+      if (cutsceneActive) ui.skipCutscene();
+    },
   });
 
-  // Expose read-only input status for QA verification
+  // Expose read-only input & story status for QA verification
   try {
     const w = window as unknown as Record<string, unknown>;
     Object.defineProperty(w, '__OUTBREAK_INPUT__', {
@@ -476,6 +565,15 @@ function bootstrap(): void {
         gamepadConnected: gamepad.isConnected(),
         gamepadLabel: gamepad.getLabel(),
         isTouch: android.isTouchDevice(),
+      }),
+    });
+    Object.defineProperty(w, '__OUTBREAK_STORY__', {
+      configurable: true,
+      enumerable: false,
+      get: () => ({
+        active: cutsceneActive,
+        storyEnabled: save.storyEnabled,
+        seenCount: save.seenStories.length,
       }),
     });
   } catch {
@@ -576,7 +674,7 @@ function bootstrap(): void {
       return;
     }
 
-    if (e.code === 'KeyC' && !e.repeat && engine.getPhase() === 'playing') {
+    if (e.code === 'KeyC' && !e.repeat && !cutsceneActive && engine.getPhase() === 'playing') {
       cycleCamera();
       return;
     }
@@ -622,7 +720,7 @@ function bootstrap(): void {
       setInputMode('touch');
     }
 
-    if (engine.getPhase() !== 'playing') return;
+    if (cutsceneActive || engine.getPhase() !== 'playing') return;
     if (joystickPointerId !== null) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
 
@@ -670,9 +768,23 @@ function bootstrap(): void {
     const clampedDt = Math.min(rawDt, 0.05);
 
     const phase = engine.getPhase();
-    gamepad.update(clampedDt, phase);
+    const effectivePhase: GamePhase = cutsceneActive ? 'cutscene' : phase;
+    gamepad.update(clampedDt, effectivePhase);
 
-    if (phase === 'menu') {
+    if (cutsceneActive) {
+      const baseState = engine.getRenderState();
+      renderer.render({
+        ...baseState,
+        stageId: cutsceneStageId,
+        elapsedSec: 0,
+        cameraX: baseState.player.x,
+        cameraY: baseState.player.y,
+        player: {
+          ...baseState.player,
+          characterId: cutsceneCharId,
+        },
+      });
+    } else if (phase === 'menu') {
       const baseState = engine.getRenderState();
       const stageId = ui.getSelectedStage();
       const characterId = ui.getSelectedCharacter();
@@ -703,7 +815,12 @@ function bootstrap(): void {
       }
     } else {
       engine.update(rawDt);
-      renderer.render(engine.getRenderState());
+      const rs = engine.getRenderState();
+      if (phase === 'playing' && rs.activeBoss && !rs.activeBoss.dead && rs.activeBoss.uid !== lastBossUid) {
+        lastBossUid = rs.activeBoss.uid;
+        ui.showRadioCallout(getBossCallout(rs.activeBoss.type, activeRunCharId));
+      }
+      renderer.render(rs);
     }
 
     requestAnimationFrame(loop);

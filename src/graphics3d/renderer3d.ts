@@ -42,6 +42,7 @@ export class Renderer3D {
   private width = 1280;
   private height = 720;
   private readonly isMobile: boolean;
+  private cutsceneMode = false;
 
   constructor(canvas: HTMLCanvasElement, overlayCanvas: HTMLCanvasElement, atlas: SpriteAtlas) {
     this.canvas = canvas;
@@ -102,6 +103,10 @@ export class Renderer3D {
     this.cameraMode = mode;
   }
 
+  public setCutsceneMode(active: boolean): void {
+    this.cutsceneMode = active;
+  }
+
   public cycleCameraMode(): CameraMode {
     const idx = CAMERA_MODES.indexOf(this.cameraMode);
     const next = CAMERA_MODES[(idx + 1) % CAMERA_MODES.length];
@@ -129,21 +134,29 @@ export class Renderer3D {
       this.curCamZ += (targetZ - this.curCamZ) * follow;
     }
 
-    // Smoothly transition between camera angle presets (+ portrait adaptation for tall mobile screens)
+    // Smoothly transition between camera angle presets (+ portrait adaptation / cinematic cutscene framing)
     const preset = CAMERA_PRESETS[this.cameraMode];
     const aspect = this.width / Math.max(1, this.height);
     const portraitFactor = aspect < 1.15 ? Math.min(1, (1.15 - aspect) / 0.65) : 0;
     const distScale = 1 + portraitFactor * 0.45;
-    const targetOffX = preset.offsetX * distScale;
-    const targetOffY = preset.offsetY * distScale;
-    const targetOffZ = preset.offsetZ * distScale;
-    const targetFov = preset.fov + portraitFactor * 10;
+    const nowSec = performance.now() * 0.001;
+    const targetOffX = this.cutsceneMode
+      ? Math.sin(nowSec * 0.42) * 3.8
+      : preset.offsetX * distScale;
+    const targetOffY = this.cutsceneMode
+      ? 10.5 * (1 + portraitFactor * 0.25)
+      : preset.offsetY * distScale;
+    const targetOffZ = this.cutsceneMode
+      ? 14.5 * (1 + portraitFactor * 0.28)
+      : preset.offsetZ * distScale;
+    const targetLookY = this.cutsceneMode ? 1.2 : preset.lookY;
+    const targetFov = (this.cutsceneMode ? 44 : preset.fov) + portraitFactor * 10;
 
-    const presetLerp = 0.14;
+    const presetLerp = this.cutsceneMode ? 0.09 : 0.14;
     this.curOffX += (targetOffX - this.curOffX) * presetLerp;
     this.curOffY += (targetOffY - this.curOffY) * presetLerp;
     this.curOffZ += (targetOffZ - this.curOffZ) * presetLerp;
-    this.curLookY += (preset.lookY - this.curLookY) * presetLerp;
+    this.curLookY += (targetLookY - this.curLookY) * presetLerp;
 
     if (Math.abs(targetFov - this.curFov) > 0.05) {
       this.curFov += (targetFov - this.curFov) * presetLerp;
@@ -163,7 +176,7 @@ export class Renderer3D {
     }
 
     // Gentle cinematic sway only when showcasing the empty idle menu backdrop
-    const isIdleMenu = state.enemies.length === 0 && state.elapsedSec === 0;
+    const isIdleMenu = !this.cutsceneMode && state.enemies.length === 0 && state.elapsedSec === 0;
     const swayX = isIdleMenu ? Math.sin(performance.now() * 0.00035) * 2.8 : 0;
     const swayZ = isIdleMenu ? Math.cos(performance.now() * 0.00028) * 1.4 : 0;
 

@@ -1,6 +1,7 @@
 import { getPassiveById, getWeaponById } from '../game/data';
 import type {
   AchievementUnlockNotice,
+  BossRadioCallout,
   HudState,
   PassiveInstance,
   WeaponInstance,
@@ -63,6 +64,12 @@ export class HudView {
   private achToastQueue: AchievementUnlockNotice[] = [];
   private achToastTimeout: number | null = null;
   private achToastActive = false;
+
+  private radioEl!: HTMLDivElement;
+  private radioImgEl!: HTMLImageElement;
+  private radioNameEl!: HTMLSpanElement;
+  private radioTextEl!: HTMLDivElement;
+  private radioTimeout: number | null = null;
 
   private hpWrap!: HTMLDivElement;
   private hpText!: HTMLSpanElement;
@@ -257,6 +264,30 @@ export class HudView {
     this.achToastEl = document.createElement('div');
     this.achToastEl.className = 'ach-toast hidden';
 
+    // Non-blocking mid-run boss radio callout
+    this.radioEl = document.createElement('div');
+    this.radioEl.className = 'hud-radio-callout hidden';
+    const radioPortrait = document.createElement('div');
+    radioPortrait.className = 'hud-radio-portrait';
+    this.radioImgEl = document.createElement('img');
+    this.radioImgEl.className = 'pixel-art';
+    this.radioImgEl.draggable = false;
+    radioPortrait.appendChild(this.radioImgEl);
+    const radioContent = document.createElement('div');
+    radioContent.className = 'hud-radio-content';
+    const radioHead = document.createElement('div');
+    radioHead.className = 'hud-radio-head';
+    const radioTag = document.createElement('span');
+    radioTag.className = 'hud-radio-tag';
+    radioTag.textContent = 'RADIO';
+    this.radioNameEl = document.createElement('span');
+    this.radioNameEl.className = 'hud-radio-name';
+    radioHead.append(radioTag, this.radioNameEl);
+    this.radioTextEl = document.createElement('div');
+    this.radioTextEl.className = 'hud-radio-text';
+    radioContent.append(radioHead, this.radioTextEl);
+    this.radioEl.append(radioPortrait, radioContent);
+
     // Bottom-left subtle HP bar
     this.hpWrap = document.createElement('div');
     this.hpWrap.className = 'hud-hp-wrap';
@@ -285,6 +316,7 @@ export class HudView {
       this.bossWrap,
       this.toastEl,
       this.achToastEl,
+      this.radioEl,
       this.hpWrap,
       this.controlsHintEl
     );
@@ -377,6 +409,36 @@ export class HudView {
     if (!this.achToastActive) {
       this.flushAchievementToast();
     }
+  }
+
+  public showRadioCallout(callout: BossRadioCallout, bustUrl: string): void {
+    if (this.radioTimeout !== null) {
+      window.clearTimeout(this.radioTimeout);
+      this.radioTimeout = null;
+    }
+    this.radioNameEl.textContent = callout.speakerName;
+    this.radioTextEl.textContent = callout.text;
+    if (bustUrl) {
+      this.radioImgEl.src = bustUrl;
+      this.radioImgEl.alt = callout.speakerName;
+    }
+    this.radioEl.classList.remove('hidden', 'hud-radio-callout--active');
+    void this.radioEl.offsetWidth;
+    this.radioEl.classList.add('hud-radio-callout--active');
+    this.radioTimeout = window.setTimeout(() => {
+      this.radioEl.classList.add('hidden');
+      this.radioEl.classList.remove('hud-radio-callout--active');
+      this.radioTimeout = null;
+    }, 3650);
+  }
+
+  public clearRadioCallout(): void {
+    if (this.radioTimeout !== null) {
+      window.clearTimeout(this.radioTimeout);
+      this.radioTimeout = null;
+    }
+    this.radioEl.classList.add('hidden');
+    this.radioEl.classList.remove('hud-radio-callout--active');
   }
 
   private flushAchievementToast(): void {
@@ -569,6 +631,7 @@ export class HudView {
 
   public dispose(): void {
     this.clearWaveAlert();
+    this.clearRadioCallout();
     if (this.achToastTimeout !== null) {
       window.clearTimeout(this.achToastTimeout);
       this.achToastTimeout = null;
