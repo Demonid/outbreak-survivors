@@ -22,6 +22,8 @@ import {
   type IconProvider,
 } from './icons';
 
+import type { InputHintMode } from './hud';
+
 export type MenuScreen = 'title' | 'setup' | 'armory' | 'evolutions';
 
 export interface MenusCallbacks {
@@ -30,6 +32,7 @@ export interface MenusCallbacks {
   onBuyUpgrade: (upgradeId: UpgradeId) => void;
   onRefundAll: () => void;
   onToggleMute: () => void;
+  onInstallPwa?: () => void;
   onUiClick: () => void;
 }
 
@@ -45,6 +48,13 @@ export class MenusView {
   private save: SaveData | null = null;
   private selectedCharacter: CharacterId = 'elena';
   private selectedStage: StageId = 'highway';
+  private inputMode: InputHintMode = 'keyboard';
+  private controllerLabel = 'Xbox';
+  private installAvailable = false;
+
+  private titleGpPill: HTMLSpanElement | null = null;
+  private installBtn: HTMLButtonElement | null = null;
+  private menuGpFooter: HTMLDivElement | null = null;
 
   constructor(icons: IconProvider, callbacks: MenusCallbacks) {
     this.icons = icons;
@@ -102,8 +112,37 @@ export class MenusView {
     return this.selectedStage;
   }
 
+  public setInputHintMode(mode: InputHintMode, controllerLabel?: string): void {
+    this.inputMode = mode;
+    if (controllerLabel) this.controllerLabel = controllerLabel;
+    this.syncDynamicBadges();
+  }
+
+  public setInstallAvailable(available: boolean): void {
+    this.installAvailable = available;
+    this.syncDynamicBadges();
+  }
+
+  private syncDynamicBadges(): void {
+    const isGp = this.inputMode === 'gamepad';
+    const shortLabel = this.controllerLabel.replace(/^Control\s+/i, '').toUpperCase() || 'CONTROL';
+    if (this.titleGpPill) {
+      this.titleGpPill.textContent = `🎮 ${shortLabel}`;
+      this.titleGpPill.classList.toggle('hidden', !isGp);
+    }
+    if (this.installBtn) {
+      this.installBtn.classList.toggle('hidden', !this.installAvailable);
+    }
+    if (this.menuGpFooter) {
+      this.menuGpFooter.classList.toggle('hidden', !isGp);
+    }
+  }
+
   private render(): void {
     this.element.innerHTML = '';
+    this.titleGpPill = null;
+    this.installBtn = null;
+    this.menuGpFooter = null;
     if (!this.save) return;
 
     switch (this.screen) {
@@ -159,7 +198,11 @@ export class MenusView {
     webgl.className = 'webgl-tag';
     webgl.textContent = '◆ 3D WEBGL';
 
-    leftBadges.append(bio, webgl);
+    const gpPill = document.createElement('span');
+    gpPill.className = 'gp-status-pill hidden';
+    this.titleGpPill = gpPill;
+
+    leftBadges.append(bio, webgl, gpPill);
 
     const rightControls = document.createElement('div');
     rightControls.style.display = 'flex';
@@ -199,6 +242,7 @@ export class MenusView {
     const playBtn = document.createElement('button');
     playBtn.type = 'button';
     playBtn.className = 'btn btn-primary btn-lg btn-block';
+    playBtn.setAttribute('data-gp-primary', 'true');
     playBtn.textContent = '▶ JUGAR';
     playBtn.addEventListener('click', () => {
       this.callbacks.onUiClick();
@@ -230,7 +274,18 @@ export class MenusView {
     });
 
     row.append(armoryBtn, evoBtn);
-    actions.append(playBtn, row);
+
+    const installBtn = document.createElement('button');
+    installBtn.type = 'button';
+    installBtn.className = 'btn btn-install btn-sm btn-block hidden';
+    installBtn.textContent = '📲 INSTALAR APP';
+    installBtn.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.callbacks.onInstallPwa?.();
+    });
+    this.installBtn = installBtn;
+
+    actions.append(playBtn, row, installBtn);
     card.appendChild(actions);
 
     // Stats strip
@@ -261,6 +316,14 @@ export class MenusView {
     }
 
     card.appendChild(strip);
+
+    const gpFooter = document.createElement('div');
+    gpFooter.className = 'gp-footer-hint hidden';
+    gpFooter.textContent = '🎮 [A] CONFIRMAR • [B] VOLVER • [STICK / D-PAD] NAVEGAR';
+    this.menuGpFooter = gpFooter;
+    card.appendChild(gpFooter);
+
+    this.syncDynamicBadges();
     return card;
   }
 
@@ -276,6 +339,7 @@ export class MenusView {
     const backBtn = document.createElement('button');
     backBtn.type = 'button';
     backBtn.className = 'btn btn-ghost btn-sm';
+    backBtn.setAttribute('data-gp-back', 'true');
     backBtn.textContent = '← Volver';
     backBtn.addEventListener('click', () => {
       this.callbacks.onUiClick();
@@ -348,6 +412,7 @@ export class MenusView {
         });
         card.appendChild(unlockBtn);
       } else {
+        card.setAttribute('data-gp-focusable', 'true');
         const badge = document.createElement('span');
         badge.className = selected ? 'pill pill--new' : 'pill pill--lvl';
         badge.textContent = selected ? '✓ SELECCIONADO' : def.role;
@@ -383,6 +448,7 @@ export class MenusView {
       const card = document.createElement('button');
       card.type = 'button';
       card.className = `stage-card stage-card--${id}`;
+      card.setAttribute('data-gp-focusable', 'true');
       if (selected) card.classList.add('stage-card--selected');
 
       const top = document.createElement('div');
@@ -427,6 +493,12 @@ export class MenusView {
     }
 
     body.appendChild(stageGrid);
+    const gpHint = document.createElement('div');
+    gpHint.className = 'gp-footer-hint hidden';
+    gpHint.textContent = '🎮 [A] SELECCIONAR • [START] COMENZAR • [B] VOLVER';
+    this.menuGpFooter = gpHint;
+    body.appendChild(gpHint);
+
     panel.appendChild(body);
 
     // Footer
@@ -443,6 +515,8 @@ export class MenusView {
     const startBtn = document.createElement('button');
     startBtn.type = 'button';
     startBtn.className = 'btn btn-primary btn-lg';
+    startBtn.setAttribute('data-gp-primary', 'true');
+    startBtn.setAttribute('data-gp-start', 'true');
     startBtn.textContent = 'COMENZAR PARTIDA';
     startBtn.addEventListener('click', () => {
       this.callbacks.onUiClick();
@@ -452,6 +526,7 @@ export class MenusView {
     footer.append(summaryText, startBtn);
     panel.appendChild(footer);
 
+    this.syncDynamicBadges();
     return panel;
   }
 
@@ -466,6 +541,7 @@ export class MenusView {
     const backBtn = document.createElement('button');
     backBtn.type = 'button';
     backBtn.className = 'btn btn-ghost btn-sm';
+    backBtn.setAttribute('data-gp-back', 'true');
     backBtn.textContent = '← Volver';
     backBtn.addEventListener('click', () => {
       this.callbacks.onUiClick();
@@ -591,6 +667,7 @@ export class MenusView {
     const backBtn = document.createElement('button');
     backBtn.type = 'button';
     backBtn.className = 'btn btn-ghost btn-sm';
+    backBtn.setAttribute('data-gp-back', 'true');
     backBtn.textContent = '← Volver';
     backBtn.addEventListener('click', () => {
       this.callbacks.onUiClick();
@@ -688,6 +765,8 @@ export class MenusView {
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'btn btn-primary';
+    closeBtn.setAttribute('data-gp-primary', 'true');
+    closeBtn.setAttribute('data-gp-back', 'true');
     closeBtn.textContent = 'Entendido';
     closeBtn.addEventListener('click', () => {
       this.callbacks.onUiClick();

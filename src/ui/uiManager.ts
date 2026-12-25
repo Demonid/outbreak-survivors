@@ -12,11 +12,12 @@ import type {
   UpgradeId,
   WeaponInstance,
 } from '../game/types';
-import { HudView } from './hud';
+import { HudView, type InputHintMode } from './hud';
 import type { IconProvider } from './icons';
 import { MenusView, type MenuScreen } from './menus';
 import { ModalsView } from './modals';
 
+export type { InputHintMode } from './hud';
 export type { IconProvider } from './icons';
 
 export interface UIManagerCallbacks {
@@ -33,6 +34,8 @@ export interface UIManagerCallbacks {
   onExitToMenu: () => void;
   onToggleMute: () => void;
   onCycleCamera?: () => void;
+  onToggleFullscreen?: () => void;
+  onInstallPwa?: () => void;
   onUiClick?: () => void;
   onChestTick?: () => void;
   onChestReveal?: (hasEvolution: boolean) => void;
@@ -80,6 +83,10 @@ export class UIManager {
         click();
         this.callbacks.onCycleCamera?.();
       },
+      onToggleFullscreen: () => {
+        click();
+        this.callbacks.onToggleFullscreen?.();
+      },
     });
 
     this.menus = new MenusView(icons, {
@@ -90,6 +97,10 @@ export class UIManager {
       onToggleMute: () => {
         click();
         this.callbacks.onToggleMute();
+      },
+      onInstallPwa: () => {
+        click();
+        this.callbacks.onInstallPwa?.();
       },
       onUiClick: click,
     });
@@ -209,6 +220,24 @@ export class UIManager {
 
   public getSelectedStage(): StageId {
     return this.menus.getSelectedStage();
+  }
+
+  public setInputHintMode(mode: InputHintMode, controllerLabel?: string): void {
+    this.hud.setInputHintMode(mode, controllerLabel);
+    this.menus.setInputHintMode(mode, controllerLabel);
+    this.modals.setInputHintMode(mode);
+  }
+
+  public setFullscreenSupported(supported: boolean): void {
+    this.hud.setFullscreenSupported(supported);
+  }
+
+  public setFullscreenActive(active: boolean): void {
+    this.hud.setFullscreenActive(active);
+  }
+
+  public setInstallAvailable(available: boolean): void {
+    this.menus.setInstallAvailable(available);
   }
 
   private handleKeyDown(e: KeyboardEvent): void {

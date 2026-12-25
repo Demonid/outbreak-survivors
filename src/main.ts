@@ -25,7 +25,10 @@ import { Renderer } from './graphics/renderer';
 import { SpriteAtlas } from './graphics/spriteAtlas';
 import { CAMERA_LABELS, type CameraMode } from './graphics3d/constants3d';
 import { Renderer3D } from './graphics3d/renderer3d';
-import { UIManager } from './ui/uiManager';
+import { GamepadManager } from './input/gamepadManager';
+import { Haptics } from './input/haptics';
+import { AndroidPlatform } from './platform/android';
+import { type InputHintMode, UIManager } from './ui/uiManager';
 
 interface GameRenderer {
   resize(): void;
@@ -44,8 +47,13 @@ function bootstrap(): void {
 
   let save: SaveData = loadSave();
 
+  const android = new AndroidPlatform();
+  android.registerServiceWorker();
+
   const atlas = new SpriteAtlas();
   const sound = new SoundEngine(save.muted);
+  const haptics = new Haptics();
+  haptics.setEnabled(!save.muted);
 
   let renderer3d: Renderer3D | null = null;
   let renderer: GameRenderer;
@@ -111,12 +119,14 @@ function bootstrap(): void {
         break;
       case 'playerHurt':
         sound.playPlayerHurt();
+        haptics.pulse('hurt');
         break;
       case 'barrelBreak':
         sound.playBarrelBreak();
         break;
       case 'emp':
         sound.playEmp();
+        haptics.pulse('emp');
         break;
       case 'cryo':
         sound.playCryo();
@@ -132,18 +142,22 @@ function bootstrap(): void {
         break;
       case 'levelUp':
         sound.playLevelUp();
+        haptics.pulse('levelup');
         break;
       case 'chestTick':
         sound.playChestTick();
         break;
       case 'chestJackpot':
         sound.playChestJackpot();
+        haptics.pulse('chest');
         break;
       case 'evolution':
         sound.playEvolution();
+        haptics.pulse('evolution');
         break;
       case 'bossAlert':
         sound.playBossAlert();
+        haptics.pulse('boss');
         break;
       case 'victory':
         sound.playVictory();
@@ -161,6 +175,19 @@ function bootstrap(): void {
 
   let ui!: UIManager;
   let engine!: GameEngine;
+  let gamepad!: GamepadManager;
+
+  let currentInputMode: InputHintMode = android.isTouchDevice() ? 'touch' : 'keyboard';
+  let currentControllerLabel = '';
+  let lastTouchTimestamp = 0;
+
+  const setInputMode = (mode: InputHintMode, label = ''): void => {
+    const nextLabel = mode === 'gamepad' ? label : '';
+    if (currentInputMode === mode && currentControllerLabel === nextLabel) return;
+    currentInputMode = mode;
+    currentControllerLabel = nextLabel;
+    ui.setInputHintMode(mode, nextLabel || undefined);
+  };
 
   const cycleCamera = (): void => {
     if (!renderer3d) return;
@@ -173,6 +200,7 @@ function bootstrap(): void {
   const syncMute = (muted: boolean): void => {
     save = setMuted(save, muted);
     sound.setMuted(muted);
+    haptics.setEnabled(!muted);
     engine.setMuted(muted);
     ui.setSaveData(save);
     if (engine.getPhase() !== 'menu') {
@@ -186,6 +214,7 @@ function bootstrap(): void {
     if (phase === 'playing') {
       sound.startMusic();
       sound.setMusicDucked(false);
+      void android.acquireWakeLock();
     } else if (phase === 'paused' || phase === 'levelup' || phase === 'chest') {
       sound.setMusicDucked(true);
       if (phase === 'paused') {
@@ -194,11 +223,13 @@ function bootstrap(): void {
       }
     } else if (phase === 'menu') {
       sound.stopMusic();
+      void android.releaseWakeLock();
       joystickPointerId = null;
       joystickState = null;
       engine.setPointerJoystick(null);
     } else if (phase === 'gameover' || phase === 'victory') {
       sound.stopMusic();
+      void android.releaseWakeLock();
       joystickPointerId = null;
       joystickState = null;
       engine.setPointerJoystick(null);
@@ -243,6 +274,7 @@ function bootstrap(): void {
       if (res.ok) {
         save = res.save;
         sound.playChestJackpot();
+        haptics.pulse('chest');
         ui.setSaveData(save);
       } else {
         sound.playUiClick();
@@ -300,6 +332,16 @@ function bootstrap(): void {
       syncMute(!save.muted);
     },
     onCycleCamera: cycleCamera,
+    onToggleFullscreen: () => {
+      sound.unlock();
+      sound.playUiClick();
+      void android.toggleFullscreen();
+    },
+    onInstallPwa: () => {
+      sound.unlock();
+      sound.playUiClick();
+      void android.promptInstall();
+    },
     onUiClick: () => {
       sound.unlock();
       sound.playUiClick();
@@ -308,13 +350,87 @@ function bootstrap(): void {
     onChestReveal: (hasEvolution: boolean) => {
       if (hasEvolution) {
         sound.playEvolution();
+        haptics.pulse('evolution');
       } else {
         sound.playChestJackpot();
+        haptics.pulse('chest');
       }
     },
   });
 
+  // Xbox / standard Gamepad manager
+  gamepad = new GamepadManager(uiRoot, {
+    onConnectionChange: (connected, label) => {
+      const displayLabel = label || 'Control';
+      if (connected) {
+        setInputMode('gamepad', displayLabel);
+      } else if (currentInputMode === 'gamepad') {
+        setInputMode(android.isTouchDevice() ? 'touch' : 'keyboard');
+      }
+      if (engine.getPhase() !== 'menu') {
+        ui.showWaveAlert(
+          connected
+            ? `🎮 ${displayLabel.toUpperCase()} CONECTADO`
+            : `🎮 ${displayLabel.toUpperCase()} DESCONECTADO`
+        );
+      }
+    },
+    onMove: (x, y) => {
+      engine.setGamepadMove(x, y);
+    },
+    onPauseToggle: () => {
+      sound.unlock();
+      const phase = engine.getPhase();
+      if (phase === 'playing') {
+        sound.playUiClick();
+        engine.pause();
+      } else if (phase === 'paused') {
+        sound.playUiClick();
+        engine.resume();
+      }
+    },
+    onCycleCamera: () => {
+      cycleCamera();
+    },
+    onToggleMute: () => {
+      sound.unlock();
+      syncMute(!save.muted);
+    },
+    onUiAction: () => {
+      sound.unlock();
+      sound.playUiClick();
+    },
+    onInputActive: (label) => {
+      setInputMode('gamepad', label || gamepad.getLabel());
+    },
+  });
+
+  // Expose read-only input status for QA verification
+  try {
+    const w = window as unknown as Record<string, unknown>;
+    Object.defineProperty(w, '__OUTBREAK_INPUT__', {
+      configurable: true,
+      enumerable: false,
+      get: () => ({
+        gamepadConnected: gamepad.isConnected(),
+        gamepadLabel: gamepad.getLabel(),
+        isTouch: android.isTouchDevice(),
+      }),
+    });
+  } catch {
+    // Ignore if window property cannot be defined
+  }
+
+  // Android fullscreen & PWA install wiring
+  ui.setFullscreenSupported(android.isFullscreenSupported());
+  ui.setFullscreenActive(android.isFullscreen());
+  android.onFullscreenChange((active) => ui.setFullscreenActive(active));
+
+  ui.setInstallAvailable(android.canInstall());
+  android.onInstallAvailabilityChange((available) => ui.setInstallAvailable(available));
+
   // Initial state sync
+  ui.setInputHintMode(currentInputMode);
   ui.setSaveData(save);
   ui.setPhase('menu');
 
@@ -327,14 +443,53 @@ function bootstrap(): void {
   handleResize();
   window.addEventListener('resize', handleResize);
 
-  // Audio unlock on first gesture
+  // Audio unlock on first gesture (including touchstart for Android Chrome)
   const unlockOnce = (): void => {
     sound.unlock();
     window.removeEventListener('pointerdown', unlockOnce);
+    window.removeEventListener('touchstart', unlockOnce);
     window.removeEventListener('keydown', unlockOnce);
   };
   window.addEventListener('pointerdown', unlockOnce, { passive: true });
+  window.addEventListener('touchstart', unlockOnce, { passive: true });
   window.addEventListener('keydown', unlockOnce, { passive: true });
+
+  // Detect real mouse movement to clear gamepad focus ring on desktop
+  let lastMouseX: number | null = null;
+  let lastMouseY: number | null = null;
+  window.addEventListener(
+    'mousemove',
+    (e: MouseEvent) => {
+      if (performance.now() - lastTouchTimestamp < 600) return;
+      if (lastMouseX === null || lastMouseY === null) {
+        lastMouseX = e.clientX;
+        lastMouseY = e.clientY;
+        return;
+      }
+      if (Math.hypot(e.clientX - lastMouseX, e.clientY - lastMouseY) > 8) {
+        lastMouseX = e.clientX;
+        lastMouseY = e.clientY;
+        gamepad.clearFocus();
+        if (currentInputMode === 'gamepad') {
+          setInputMode('keyboard');
+        }
+      }
+    },
+    { passive: true }
+  );
+
+  // Track touch interaction timestamp & switch hint mode smoothly
+  window.addEventListener(
+    'touchstart',
+    () => {
+      lastTouchTimestamp = performance.now();
+      gamepad.clearFocus();
+      if (currentInputMode !== 'touch') {
+        setInputMode('touch');
+      }
+    },
+    { passive: true }
+  );
 
   // Keyboard movement + mute/camera shortcuts
   const MOVEMENT_KEYS = new Set([
@@ -349,6 +504,11 @@ function bootstrap(): void {
   ]);
 
   const onKeyDown = (e: KeyboardEvent): void => {
+    gamepad.clearFocus();
+    if (currentInputMode !== 'keyboard' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      setInputMode('keyboard');
+    }
+
     if (e.code === 'KeyM' && !e.repeat) {
       sound.unlock();
       syncMute(!save.muted);
@@ -380,6 +540,7 @@ function bootstrap(): void {
     for (const code of MOVEMENT_KEYS) {
       engine.setInputKey(code, false);
     }
+    engine.setGamepadMove(0, 0);
     joystickPointerId = null;
     joystickState = null;
     engine.setPointerJoystick(null);
@@ -389,11 +550,17 @@ function bootstrap(): void {
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('blur', clearAllInputs);
 
-  // Virtual touch/pointer joystick on canvas
+  // Multi-touch-safe virtual touch/pointer joystick on canvas
   let joystickPointerId: number | null = null;
   let joystickState: TouchJoystickState | null = null;
 
   const onPointerDown = (e: PointerEvent): void => {
+    gamepad.clearFocus();
+    if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+      lastTouchTimestamp = performance.now();
+      setInputMode('touch');
+    }
+
     if (engine.getPhase() !== 'playing') return;
     if (joystickPointerId !== null) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -435,15 +602,16 @@ function bootstrap(): void {
 
   // Main animation loop
   let lastTime = performance.now();
-  let menuPanTime = 0;
 
   const loop = (now: number): void => {
     const rawDt = Math.max(0, (now - lastTime) / 1000);
     lastTime = now;
+    const clampedDt = Math.min(rawDt, 0.05);
 
     const phase = engine.getPhase();
+    gamepad.update(clampedDt, phase);
+
     if (phase === 'menu') {
-      menuPanTime += Math.min(rawDt, 0.05);
       const baseState = engine.getRenderState();
       const stageId = ui.getSelectedStage();
       const characterId = ui.getSelectedCharacter();
@@ -464,9 +632,9 @@ function bootstrap(): void {
         renderer.render({
           ...baseState,
           stageId,
-          elapsedSec: menuPanTime,
-          cameraX: menuPanTime * 28,
-          cameraY: stageId === 'hospital' ? Math.sin(menuPanTime * 0.25) * 35 : menuPanTime * 10,
+          elapsedSec: now / 1000,
+          cameraX: (now / 1000) * 28,
+          cameraY: stageId === 'hospital' ? Math.sin((now / 1000) * 0.25) * 35 : (now / 1000) * 10,
         });
       }
     } else {

@@ -320,28 +320,75 @@ export class Overlay2D {
     ctx: CanvasRenderingContext2D,
     joy: NonNullable<RenderState['touchJoystick']>
   ): void {
-    ctx.save();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(joy.originX, joy.originY, 44, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
+    const baseR = 54;
     const dx = joy.curX - joy.originX;
     const dy = joy.curY - joy.originY;
     const dist = Math.hypot(dx, dy);
-    const maxR = 36;
-    const tx = dist > maxR ? joy.originX + (dx / dist) * maxR : joy.curX;
-    const ty = dist > maxR ? joy.originY + (dy / dist) * maxR : joy.curY;
+    const angle = dist > 0.01 ? Math.atan2(dy, dx) : 0;
+    const clamped = Math.min(dist, baseR);
+    const tx = dist > 0.01 ? joy.originX + Math.cos(angle) * clamped : joy.originX;
+    const ty = dist > 0.01 ? joy.originY + Math.sin(angle) * clamped : joy.originY;
+    const intensity = Math.min(1, dist / baseR);
 
-    ctx.fillStyle = 'rgba(132, 204, 22, 0.62)';
-    ctx.strokeStyle = 'rgba(236, 252, 203, 0.85)';
+    ctx.save();
+
+    // Dark-glass translucent outer base ring
+    const baseGrad = ctx.createRadialGradient(joy.originX, joy.originY, baseR * 0.15, joy.originX, joy.originY, baseR);
+    baseGrad.addColorStop(0, 'rgba(12, 16, 22, 0.22)');
+    baseGrad.addColorStop(1, 'rgba(12, 16, 22, 0.52)');
+    ctx.fillStyle = baseGrad;
     ctx.beginPath();
-    ctx.arc(tx, ty, 18, 0, Math.PI * 2);
+    ctx.arc(joy.originX, joy.originY, baseR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.26)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // 4 subtle biohazard compass tick marks
+    ctx.strokeStyle = 'rgba(132, 204, 22, 0.42)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      ctx.beginPath();
+      ctx.moveTo(joy.originX + Math.cos(a) * (baseR - 8), joy.originY + Math.sin(a) * (baseR - 8));
+      ctx.lineTo(joy.originX + Math.cos(a) * (baseR + 2), joy.originY + Math.sin(a) * (baseR + 2));
+      ctx.stroke();
+    }
+
+    // Glowing directional arc toward thumb angle
+    if (intensity > 0.12) {
+      ctx.strokeStyle = `rgba(132, 204, 22, ${0.4 + intensity * 0.55})`;
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(joy.originX, joy.originY, baseR, angle - 0.55, angle + 0.55);
+      ctx.stroke();
+
+      // Subtle connecting stem line from center to knob
+      ctx.strokeStyle = `rgba(163, 230, 53, ${0.22 + intensity * 0.35})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(joy.originX, joy.originY);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+    }
+
+    // Crisp glowing thumb knob
+    ctx.shadowColor = 'rgba(132, 204, 22, 0.65)';
+    ctx.shadowBlur = 10;
+    const knobGrad = ctx.createRadialGradient(tx - 4, ty - 4, 2, tx, ty, 20);
+    knobGrad.addColorStop(0, 'rgba(217, 249, 157, 0.92)');
+    knobGrad.addColorStop(0.55, 'rgba(132, 204, 22, 0.82)');
+    knobGrad.addColorStop(1, 'rgba(77, 124, 15, 0.85)');
+    ctx.fillStyle = knobGrad;
+    ctx.strokeStyle = 'rgba(247, 254, 231, 0.9)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(tx, ty, 20, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+
     ctx.restore();
   }
 }

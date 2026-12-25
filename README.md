@@ -16,13 +16,23 @@ Juego de supervivencia de hordas **3D WebGL (low-poly / voxel isométrico)** est
 
 ## Controles
 
-| Acción | Escritorio | Móvil / Táctil |
-| --- | --- | --- |
-| Moverse | `WASD` o flechas | Joystick virtual en pantalla |
-| Pausa | `Esc` o `P` | Botón de pausa en HUD |
-| Silenciar audio | `M` o botón de sonido | Botón de sonido en HUD |
-| Cambiar cámara 3D | `C` o botón `3D` | Botón `3D` en HUD |
-| Reroll (en subida de nivel) | Clic en botón Reroll | Toque en botón Reroll |
+| Acción | Escritorio | Móvil / Táctil (Android) | Control Xbox (PC / Bluetooth) |
+| --- | --- | --- | --- |
+| Moverse | `WASD` o flechas | Joystick virtual (arrastra) | Stick izquierdo (analógico) o D-Pad |
+| Confirmar / Saltar cofre | Clic / `Space` / `Enter` | Toque | `A` |
+| Volver / Cerrar / Reanudar | `Esc` | Botón | `B` |
+| Relanzar (subida de nivel) | Clic en Relanzar | Toque en Relanzar | `X` |
+| Pausa | `Esc` o `P` | Botón de pausa en HUD | `Start / Menu` |
+| Cambiar cámara 3D | `C` o botón `3D` | Botón `3D` en HUD | `Y` o `RB` |
+| Silenciar audio / vibración | `M` o botón de sonido | Botón de sonido en HUD | `Back / View` |
+
+### Instalar en Android (PWA) y modo pantalla completa
+
+- Abre la URL de GitHub Pages en **Chrome para Android**.
+- Pulsa **INSTALAR APP** en la pantalla de título (o en el menú `⋮` → **Añadir a pantalla de inicio**) para instalarla como aplicación a pantalla completa con soporte offline básico (`sw.js`).
+- Durante la partida, la pantalla se mantiene encendida automáticamente (*Wake Lock*), el audio/háptica se activan al primer toque y el joystick virtual multi-táctil no interfiere con los botones del HUD.
+- La cámara 3D se adapta automáticamente al modo vertical (*portrait*) y el HUD se compacta en modo horizontal (*landscape*).
+- Empareja cualquier **Control Xbox** por Bluetooth con tu Android o PC para jugar con movimiento analógico, navegación completa de menús y vibración háptica (*dual-rumble*).
 
 ## Las 8 evoluciones de armas
 

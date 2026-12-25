@@ -12,6 +12,7 @@ import type {
   RunSummary,
   WeaponInstance,
 } from '../game/types';
+import type { InputHintMode } from './hud';
 import {
   createPixelImg,
   formatDamage,
@@ -41,6 +42,8 @@ export class ModalsView {
 
   private activeModal: 'none' | 'levelup' | 'chest' | 'pause' | 'summary' = 'none';
   private currentLevelUpCount = 0;
+  private inputMode: InputHintMode = 'keyboard';
+  private gpFooterEl: HTMLDivElement | null = null;
 
   // Chest roulette state
   private chestSpinTimer: number | null = null;
@@ -73,11 +76,19 @@ export class ModalsView {
     return this.activeModal === 'chest' && this.chestSpinning;
   }
 
+  public setInputHintMode(mode: InputHintMode): void {
+    this.inputMode = mode;
+    if (this.gpFooterEl) {
+      this.gpFooterEl.classList.toggle('hidden', mode !== 'gamepad');
+    }
+  }
+
   public hide(): void {
     this.clearChestTimers();
     this.activeModal = 'none';
     this.currentLevelUpCount = 0;
     this.chestSpinning = false;
+    this.gpFooterEl = null;
     this.element.classList.add('hidden');
     this.element.innerHTML = '';
   }
@@ -120,6 +131,8 @@ export class ModalsView {
       const card = document.createElement('button');
       card.type = 'button';
       card.className = 'levelup-card';
+      card.setAttribute('data-gp-focusable', 'true');
+      if (idx === 0) card.setAttribute('data-gp-primary', 'true');
       if (opt.kind === 'weapon') card.classList.add('levelup-card--weapon');
       else if (opt.kind === 'passive') card.classList.add('levelup-card--passive');
       else card.classList.add('levelup-card--bonus');
@@ -201,6 +214,7 @@ export class ModalsView {
     const rerollBtn = document.createElement('button');
     rerollBtn.type = 'button';
     rerollBtn.className = rerollsLeft > 0 ? 'btn btn-secondary' : 'btn btn-ghost';
+    rerollBtn.setAttribute('data-gp-reroll', 'true');
     rerollBtn.disabled = rerollsLeft <= 0;
     rerollBtn.textContent = `↻ Relanzar (${Math.max(0, rerollsLeft)})`;
     rerollBtn.addEventListener('click', () => {
@@ -209,7 +223,13 @@ export class ModalsView {
       this.callbacks.onRerollLevelUp();
     });
 
-    footer.appendChild(rerollBtn);
+    const gpHint = document.createElement('div');
+    gpHint.className = this.inputMode === 'gamepad' ? 'gp-footer-hint' : 'gp-footer-hint hidden';
+    gpHint.style.width = '100%';
+    gpHint.textContent = '🎮 [A] ELEGIR • [X] RELANZAR';
+    this.gpFooterEl = gpHint;
+
+    footer.append(rerollBtn, gpHint);
     panel.appendChild(footer);
 
     this.element.appendChild(panel);
@@ -285,7 +305,8 @@ export class ModalsView {
 
     const contBtn = document.createElement('button');
     contBtn.type = 'button';
-    contBtn.className = 'btn btn-gold btn-lg hidden';
+    contBtn.className = 'btn btn-gold btn-lg chest-btn hidden';
+    contBtn.setAttribute('data-gp-primary', 'true');
     contBtn.textContent = 'CONTINUAR';
     contBtn.addEventListener('click', () => {
       this.callbacks.onUiClick();
@@ -594,6 +615,8 @@ export class ModalsView {
     const resumeBtn = document.createElement('button');
     resumeBtn.type = 'button';
     resumeBtn.className = 'btn btn-primary';
+    resumeBtn.setAttribute('data-gp-primary', 'true');
+    resumeBtn.setAttribute('data-gp-back', 'true');
     resumeBtn.textContent = '▶ Reanudar';
     resumeBtn.addEventListener('click', () => {
       this.callbacks.onUiClick();
@@ -743,6 +766,7 @@ export class ModalsView {
     const replayBtn = document.createElement('button');
     replayBtn.type = 'button';
     replayBtn.className = 'btn btn-primary';
+    replayBtn.setAttribute('data-gp-primary', 'true');
     replayBtn.textContent = '↻ JUGAR DE NUEVO';
     replayBtn.addEventListener('click', () => {
       this.callbacks.onUiClick();
@@ -761,6 +785,7 @@ export class ModalsView {
     const menuBtn = document.createElement('button');
     menuBtn.type = 'button';
     menuBtn.className = 'btn btn-secondary';
+    menuBtn.setAttribute('data-gp-back', 'true');
     menuBtn.textContent = 'MENÚ';
     menuBtn.addEventListener('click', () => {
       this.callbacks.onUiClick();

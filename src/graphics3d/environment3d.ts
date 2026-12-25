@@ -611,8 +611,12 @@ export class Environment3D implements ActionLightAllocator {
       STAGE_FOG_CONFIG.highway.moonColor,
       STAGE_FOG_CONFIG.highway.moonIntensity
     );
+    const isMobile =
+      (typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches)) ||
+      (typeof navigator !== 'undefined' && /Android|Mobile/i.test(navigator.userAgent));
+    const shadowSize = isMobile ? 1024 : 2048;
     this.moonLight.castShadow = true;
-    this.moonLight.shadow.mapSize.set(2048, 2048);
+    this.moonLight.shadow.mapSize.set(shadowSize, shadowSize);
     this.moonLight.shadow.camera.left = -28;
     this.moonLight.shadow.camera.right = 28;
     this.moonLight.shadow.camera.top = 28;

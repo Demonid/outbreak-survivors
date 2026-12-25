@@ -147,6 +147,8 @@ export class GameEngine {
 
   private keys = new Set<string>();
   private joystick: TouchJoystickState | null = null;
+  private gamepadMoveX = 0;
+  private gamepadMoveY = 0;
   private lastSummary: RunSummary | null = null;
   // Track Elena's level-10 might bonus count so recomputing stats stays exact
   private lastWeaponDmgBackup = new Map<WeaponId, number>();
@@ -259,6 +261,8 @@ export class GameEngine {
     this.weaponSystem.reset();
     this.enemySystem.reset();
     this.keys.clear();
+    this.gamepadMoveX = 0;
+    this.gamepadMoveY = 0;
 
     // Initialize player entity
     this.player = createEmptyPlayer(charId);
@@ -334,6 +338,8 @@ export class GameEngine {
   }
 
   restart(): void {
+    this.gamepadMoveX = 0;
+    this.gamepadMoveY = 0;
     if (!this.lastSave) return;
     this.startRun(this.characterId, this.stageId, this.lastSave);
   }
@@ -341,6 +347,8 @@ export class GameEngine {
   exitToMenu(): void {
     this.keys.clear();
     this.joystick = null;
+    this.gamepadMoveX = 0;
+    this.gamepadMoveY = 0;
     this.setPhase('menu');
   }
 
@@ -367,6 +375,19 @@ export class GameEngine {
 
   setPointerJoystick(state: TouchJoystickState | null): void {
     this.joystick = state;
+  }
+
+  public setGamepadMove(x: number, y: number): void {
+    const gx = Number.isFinite(x) ? x : 0;
+    const gy = Number.isFinite(y) ? y : 0;
+    const mag = Math.hypot(gx, gy);
+    if (mag > 1) {
+      this.gamepadMoveX = gx / mag;
+      this.gamepadMoveY = gy / mag;
+    } else {
+      this.gamepadMoveX = gx;
+      this.gamepadMoveY = gy;
+    }
   }
 
   private setPhase(phase: GamePhase): void {
@@ -560,12 +581,7 @@ export class GameEngine {
     let mx = 0;
     let my = 0;
 
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) mx -= 1;
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) mx += 1;
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) my -= 1;
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) my += 1;
-
-    // Virtual touch joystick input overrides/adds
+    // Priority: active touch joystick > analog gamepad > keyboard (normalized diagonal)
     if (this.joystick && this.joystick.active) {
       const dx = this.joystick.curX - this.joystick.originX;
       const dy = this.joystick.curY - this.joystick.originY;
@@ -575,10 +591,20 @@ export class GameEngine {
         mx = (dx / dist) * clamped;
         my = (dy / dist) * clamped;
       }
-    } else if (mx !== 0 && my !== 0) {
-      const inv = 1 / Math.SQRT2;
-      mx *= inv;
-      my *= inv;
+    } else if (Math.hypot(this.gamepadMoveX, this.gamepadMoveY) > 0.01) {
+      // Preserve smooth analog speed (0..1) without normalizing up to 1
+      mx = this.gamepadMoveX;
+      my = this.gamepadMoveY;
+    } else {
+      if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) mx -= 1;
+      if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) mx += 1;
+      if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) my -= 1;
+      if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) my += 1;
+      if (mx !== 0 && my !== 0) {
+        const inv = 1 / Math.SQRT2;
+        mx *= inv;
+        my *= inv;
+      }
     }
 
     const speed = BASE_MOVE_SPEED * this.player.stats.moveSpeed;

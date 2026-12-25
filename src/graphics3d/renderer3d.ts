@@ -41,9 +41,13 @@ export class Renderer3D {
   private lastStageId: RenderState['stageId'] | null = null;
   private width = 1280;
   private height = 720;
+  private readonly isMobile: boolean;
 
   constructor(canvas: HTMLCanvasElement, overlayCanvas: HTMLCanvasElement, atlas: SpriteAtlas) {
     this.canvas = canvas;
+    this.isMobile =
+      (typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches)) ||
+      (typeof navigator !== 'undefined' && /Android|Mobile/i.test(navigator.userAgent));
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -77,7 +81,7 @@ export class Renderer3D {
     this.width = w;
     this.height = h;
 
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.5 : 2));
     this.renderer.setSize(w, h, false);
 
     this.camera.aspect = w / h;
@@ -125,16 +129,24 @@ export class Renderer3D {
       this.curCamZ += (targetZ - this.curCamZ) * follow;
     }
 
-    // Smoothly transition between camera angle presets
+    // Smoothly transition between camera angle presets (+ portrait adaptation for tall mobile screens)
     const preset = CAMERA_PRESETS[this.cameraMode];
+    const aspect = this.width / Math.max(1, this.height);
+    const portraitFactor = aspect < 1.15 ? Math.min(1, (1.15 - aspect) / 0.65) : 0;
+    const distScale = 1 + portraitFactor * 0.45;
+    const targetOffX = preset.offsetX * distScale;
+    const targetOffY = preset.offsetY * distScale;
+    const targetOffZ = preset.offsetZ * distScale;
+    const targetFov = preset.fov + portraitFactor * 10;
+
     const presetLerp = 0.14;
-    this.curOffX += (preset.offsetX - this.curOffX) * presetLerp;
-    this.curOffY += (preset.offsetY - this.curOffY) * presetLerp;
-    this.curOffZ += (preset.offsetZ - this.curOffZ) * presetLerp;
+    this.curOffX += (targetOffX - this.curOffX) * presetLerp;
+    this.curOffY += (targetOffY - this.curOffY) * presetLerp;
+    this.curOffZ += (targetOffZ - this.curOffZ) * presetLerp;
     this.curLookY += (preset.lookY - this.curLookY) * presetLerp;
 
-    if (Math.abs(preset.fov - this.curFov) > 0.05) {
-      this.curFov += (preset.fov - this.curFov) * presetLerp;
+    if (Math.abs(targetFov - this.curFov) > 0.05) {
+      this.curFov += (targetFov - this.curFov) * presetLerp;
       this.camera.fov = this.curFov;
       this.camera.updateProjectionMatrix();
     }

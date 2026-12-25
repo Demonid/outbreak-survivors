@@ -2,10 +2,13 @@ import { getPassiveById, getWeaponById } from '../game/data';
 import type { HudState, PassiveInstance, WeaponInstance } from '../game/types';
 import { createPixelImg, formatInt, formatTime, type IconProvider } from './icons';
 
+export type InputHintMode = 'keyboard' | 'touch' | 'gamepad';
+
 export interface HudCallbacks {
   onToggleMute: () => void;
   onTogglePause: () => void;
   onCycleCamera?: () => void;
+  onToggleFullscreen?: () => void;
 }
 
 const MAX_SLOTS = 6;
@@ -35,9 +38,12 @@ export class HudView {
 
   private killsVal!: HTMLSpanElement;
   private scrapVal!: HTMLSpanElement;
+  private gpPillEl!: HTMLSpanElement;
   private camBtn!: HTMLButtonElement;
+  private fullscreenBtn!: HTMLButtonElement;
   private muteBtn!: HTMLButtonElement;
   private pauseBtn!: HTMLButtonElement;
+  private controlsHintEl!: HTMLDivElement;
 
   private bossWrap!: HTMLDivElement;
   private bossName!: HTMLSpanElement;
@@ -51,6 +57,11 @@ export class HudView {
   private hpWrap!: HTMLDivElement;
   private hpText!: HTMLSpanElement;
   private hpFill!: HTMLDivElement;
+
+  private inputMode: InputHintMode = 'keyboard';
+  private controllerLabel = 'Xbox';
+  private fullscreenSupported = false;
+  private fullscreenActive = false;
 
   private lastTargetSec = -1;
   private lastMuted: boolean | null = null;
@@ -152,6 +163,10 @@ export class HudView {
     this.scrapVal.textContent = '0';
     scrapPill.append(scrapIcon, this.scrapVal);
 
+    this.gpPillEl = document.createElement('span');
+    this.gpPillEl.className = 'gp-status-pill hidden';
+    this.gpPillEl.textContent = '🎮 XBOX';
+
     this.camBtn = document.createElement('button');
     this.camBtn.type = 'button';
     this.camBtn.className = 'btn-cam';
@@ -161,6 +176,17 @@ export class HudView {
     this.camBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       this.callbacks.onCycleCamera?.();
+    });
+
+    this.fullscreenBtn = document.createElement('button');
+    this.fullscreenBtn.type = 'button';
+    this.fullscreenBtn.className = 'btn-icon hidden';
+    this.fullscreenBtn.title = 'Pantalla completa';
+    this.fullscreenBtn.setAttribute('aria-label', 'Pantalla completa');
+    this.fullscreenBtn.textContent = '⛶';
+    this.fullscreenBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.callbacks.onToggleFullscreen?.();
     });
 
     this.muteBtn = document.createElement('button');
@@ -185,7 +211,15 @@ export class HudView {
       this.callbacks.onTogglePause();
     });
 
-    topRight.append(killsPill, scrapPill, this.camBtn, this.muteBtn, this.pauseBtn);
+    topRight.append(
+      this.gpPillEl,
+      killsPill,
+      scrapPill,
+      this.camBtn,
+      this.fullscreenBtn,
+      this.muteBtn,
+      this.pauseBtn
+    );
     topRow.append(loadout, clockWrap, topRight);
 
     // Center-top Boss HP Bar
@@ -227,9 +261,9 @@ export class HudView {
     this.hpWrap.append(hpHeader, hpTrack);
 
     // Subtle controls hint
-    const hint = document.createElement('div');
-    hint.className = 'hud-controls-hint';
-    hint.textContent = 'WASD / FLECHAS • C CÁMARA • ESC PAUSA';
+    this.controlsHintEl = document.createElement('div');
+    this.controlsHintEl.className = 'hud-controls-hint';
+    this.refreshInputHint();
 
     this.element.append(
       xpWrap,
@@ -237,7 +271,7 @@ export class HudView {
       this.bossWrap,
       this.toastEl,
       this.hpWrap,
-      hint
+      this.controlsHintEl
     );
   }
 
@@ -259,6 +293,39 @@ export class HudView {
 
   public hide(): void {
     this.element.classList.add('hidden');
+  }
+
+  public setInputHintMode(mode: InputHintMode, controllerLabel?: string): void {
+    this.inputMode = mode;
+    if (controllerLabel) this.controllerLabel = controllerLabel;
+    this.refreshInputHint();
+  }
+
+  private refreshInputHint(): void {
+    if (this.inputMode === 'gamepad') {
+      const shortLabel = this.controllerLabel.replace(/^Control\s+/i, '').toUpperCase() || 'CONTROL';
+      this.gpPillEl.textContent = `🎮 ${shortLabel}`;
+      this.gpPillEl.classList.remove('hidden');
+      this.controlsHintEl.textContent = '🎮 STICK MOVER • [Y] CÁMARA • [START] PAUSA';
+    } else if (this.inputMode === 'touch') {
+      this.gpPillEl.classList.add('hidden');
+      this.controlsHintEl.textContent = 'ARRASTRA PARA MOVERTE • TOCA 🎥 PARA CÁMARA';
+    } else {
+      this.gpPillEl.classList.add('hidden');
+      this.controlsHintEl.textContent = 'WASD / FLECHAS • C CÁMARA • ESC PAUSA';
+    }
+  }
+
+  public setFullscreenSupported(supported: boolean): void {
+    this.fullscreenSupported = supported;
+    this.fullscreenBtn.classList.toggle('hidden', !supported);
+  }
+
+  public setFullscreenActive(active: boolean): void {
+    this.fullscreenActive = active;
+    if (!this.fullscreenSupported) return;
+    this.fullscreenBtn.textContent = active ? '🗗' : '⛶';
+    this.fullscreenBtn.title = active ? 'Salir de pantalla completa' : 'Pantalla completa';
   }
 
   public showWaveAlert(text: string): void {
