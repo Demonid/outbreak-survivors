@@ -92,6 +92,14 @@ export const PASSIVES: Record<PassiveId, PassiveDef> = {
     maxLevel: 5,
     perLevel: { growth: 0.1, luck: 0.05 },
   },
+  crit_scope: {
+    id: 'crit_scope',
+    name: 'Mira Láser',
+    description: '+6% de daño y +8% de probabilidad crítica/suerte por nivel.',
+    iconKey: 'crit_scope',
+    maxLevel: 5,
+    perLevel: { might: 0.06, luck: 0.08 },
+  },
 };
 
 export const PASSIVE_IDS: PassiveId[] = [
@@ -106,6 +114,7 @@ export const PASSIVE_IDS: PassiveId[] = [
   'magnet',
   'combat_boots',
   'survival_guide',
+  'crit_scope',
 ];
 
 const PASSIVE_TO_WEAPON: Partial<Record<PassiveId, BaseWeaponId>> = {
@@ -117,6 +126,10 @@ const PASSIVE_TO_WEAPON: Partial<Record<PassiveId, BaseWeaponId>> = {
   regen_serum: 'chlorine',
   double_mag: 'tesla',
   hollow_ammo: 'shotgun',
+  combat_boots: 'flamethrower',
+  magnet: 'boomerang',
+  survival_guide: 'turret',
+  crit_scope: 'grenade',
 };
 
 export function getPassiveById(id: PassiveId): PassiveDef {

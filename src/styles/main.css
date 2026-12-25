@@ -2628,3 +2628,455 @@ img.pixel-art {
     max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   }
 }
+
+/* ============================================================
+   EXPANSION: ACHIEVEMENTS, DIFFICULTY, 4 STAGES, TOASTS
+   ============================================================ */
+
+/* Title Logros button row */
+.title-actions-row--three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.ach-count-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(245, 158, 11, 0.2);
+  border: 1px solid rgba(251, 191, 36, 0.6);
+  color: var(--gold-bright);
+  margin-left: 2px;
+}
+
+/* Difficulty selector */
+.difficulty-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.difficulty-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  text-align: left;
+  background: var(--bg-panel-2);
+  border: 2px solid var(--border-dim);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.difficulty-card:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: var(--border-bright);
+}
+
+.difficulty-card--selected.difficulty-card--normal {
+  border-color: var(--toxic-bright);
+  background: linear-gradient(135deg, rgba(132, 204, 22, 0.14), rgba(19, 23, 32, 0.98));
+  box-shadow: 0 0 14px rgba(132, 204, 22, 0.25);
+}
+
+.difficulty-card--selected.difficulty-card--hard {
+  border-color: var(--amber);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.16), rgba(19, 23, 32, 0.98));
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.3);
+}
+
+.difficulty-card--selected.difficulty-card--nightmare {
+  border-color: var(--crimson-bright);
+  background: linear-gradient(135deg, rgba(220, 38, 38, 0.2), rgba(19, 23, 32, 0.98));
+  box-shadow: 0 0 16px rgba(220, 38, 38, 0.35);
+}
+
+.difficulty-card--locked,
+.difficulty-card:disabled {
+  opacity: 0.65;
+  border-style: dashed;
+  border-color: var(--border-mid);
+  cursor: not-allowed;
+}
+
+.difficulty-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.difficulty-name {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.difficulty-desc {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  line-height: 1.25;
+}
+
+/* Additional stage card textures & locked state */
+.stage-card--subway::before {
+  background: repeating-linear-gradient(
+    90deg,
+    rgba(56, 189, 248, 0.24) 0,
+    rgba(56, 189, 248, 0.24) 6px,
+    transparent 6px,
+    transparent 24px
+  );
+  background-size: 100% 4px;
+  background-repeat: no-repeat;
+  background-position: center 82%;
+  opacity: 0.25;
+}
+
+.stage-card--biolab::before {
+  background-image: radial-gradient(rgba(132, 204, 22, 0.32) 1.5px, transparent 1.5px);
+  background-size: 16px 16px;
+  opacity: 0.14;
+}
+
+.stage-card--locked,
+.stage-card:disabled {
+  opacity: 0.68;
+  border-style: dashed;
+  border-color: var(--amber);
+  cursor: not-allowed;
+}
+
+.stage-lock-note,
+.upgrade-lock-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--gold-bright);
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  border-radius: 3px;
+  padding: 3px 7px;
+  text-align: left;
+  line-height: 1.25;
+}
+
+.upgrade-card--locked {
+  opacity: 0.72;
+  border-style: dashed;
+  border-color: rgba(245, 158, 11, 0.55);
+  background: rgba(15, 19, 26, 0.85);
+}
+
+.upgrade-card--locked .upgrade-action {
+  min-width: 132px;
+}
+
+.evo-card--locked {
+  opacity: 0.82;
+  border-style: dashed;
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+.evo-lock-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--gold-bright);
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  border-radius: 3px;
+  padding: 2px 6px;
+  align-self: flex-start;
+}
+
+/* Achievements Screen */
+.ach-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ach-card {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  gap: 12px;
+  padding: 12px;
+  background: var(--bg-panel-2);
+  border: 2px solid var(--border-dim);
+  border-radius: var(--radius-sm);
+  align-items: start;
+}
+
+.ach-card--unlocked {
+  border-color: rgba(251, 191, 36, 0.75);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.12), rgba(19, 23, 32, 0.96));
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.16);
+}
+
+.ach-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 5px;
+  background: #0b0e14;
+  border: 2px solid var(--border-mid);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  flex-shrink: 0;
+}
+
+.ach-card--unlocked .ach-icon {
+  border-color: var(--gold);
+  background: radial-gradient(circle, rgba(251, 191, 36, 0.25), #0b0e14);
+}
+
+.ach-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ach-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ach-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.ach-card--unlocked .ach-title {
+  color: var(--gold-bright);
+}
+
+.ach-desc {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-dim);
+  line-height: 1.25;
+}
+
+.ach-progress-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.ach-progress-track {
+  flex: 1;
+  height: 7px;
+  background: #0a0d12;
+  border: 1px solid var(--border-dim);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.ach-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--toxic-dark), var(--toxic-bright));
+  transition: width 0.25s ease;
+}
+
+.ach-card--unlocked .ach-progress-fill {
+  background: linear-gradient(90deg, var(--amber), var(--gold-bright));
+}
+
+.ach-progress-text {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ach-rewards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+/* Live Achievement Unlock Toast (separate from wave toast!) */
+@keyframes achToastSlide {
+  0% {
+    opacity: 0;
+    transform: translateY(-28px) scale(0.95);
+  }
+  10% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  88% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-18px) scale(0.97);
+  }
+}
+
+.ach-toast {
+  position: fixed;
+  top: calc(34px + env(safe-area-inset-top));
+  right: calc(14px + env(safe-area-inset-right));
+  z-index: 65;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(340px, calc(100vw - 28px));
+  padding: 10px 14px;
+  background: linear-gradient(135deg, rgba(28, 20, 7, 0.96), rgba(14, 17, 24, 0.96));
+  border: 2px solid var(--gold);
+  border-left-width: 5px;
+  border-radius: var(--radius-sm);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.8), 0 0 22px rgba(245, 158, 11, 0.42);
+  pointer-events: none;
+}
+
+.ach-toast--active {
+  animation: achToastSlide 4.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ach-toast-icon {
+  font-size: 24px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.ach-toast-content {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ach-toast-kicker {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--gold-bright);
+}
+
+.ach-toast-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-main);
+  line-height: 1.2;
+}
+
+.ach-toast-reward {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--toxic-bright);
+}
+
+/* Summary unlocked achievements section */
+.summary-meta-pills {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.summary-ach-box {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(19, 23, 32, 0.9));
+  border: 2px solid rgba(251, 191, 36, 0.65);
+}
+
+.summary-ach-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.summary-ach-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 8px;
+  background: rgba(8, 10, 14, 0.62);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.summary-ach-title {
+  font-weight: 700;
+  color: var(--gold-bright);
+}
+
+.summary-ach-reward {
+  font-weight: 600;
+  color: var(--toxic-bright);
+  text-align: right;
+}
+
+/* Responsive adjustments for new sections */
+@media (max-width: 900px) {
+  .ach-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .title-actions-row--three {
+    grid-template-columns: 1fr;
+  }
+
+  .difficulty-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ach-toast {
+    top: calc(108px + env(safe-area-inset-top));
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: calc(100vw - 24px);
+  }
+
+  @keyframes achToastSlide {
+    0% {
+      opacity: 0;
+      transform: translate(-50%, -22px) scale(0.95);
+    }
+    10% {
+      opacity: 1;
+      transform: translate(-50%, 0) scale(1);
+    }
+    88% {
+      opacity: 1;
+      transform: translate(-50%, 0) scale(1);
+    }
+    100% {
+      opacity: 0;
+      transform: translate(-50%, -14px) scale(0.97);
+    }
+  }
+}

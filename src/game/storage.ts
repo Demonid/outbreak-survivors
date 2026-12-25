@@ -1,6 +1,8 @@
-import type { CharacterId, SaveData, StageId, UpgradeId } from './types';
+import type { AchievementId, CharacterId, SaveData, StageId, UpgradeId } from './types';
 
 const STORAGE_KEY = 'outbreak_survivors_save_v1';
+
+const ALL_STAGE_IDS: StageId[] = ['highway', 'hospital', 'subway', 'biolab'];
 
 const ALL_UPGRADE_IDS: UpgradeId[] = [
   'might',
@@ -13,6 +15,23 @@ const ALL_UPGRADE_IDS: UpgradeId[] = [
   'greed',
   'luck',
   'moveSpeed',
+  'revive',
+  'amount',
+];
+
+const ALL_ACHIEVEMENT_IDS: AchievementId[] = [
+  'first_blood',
+  'relentless',
+  'pyromaniac',
+  'subway_access',
+  'tenacious',
+  'boss_hunter',
+  'field_engineer',
+  'chaos_alchemist',
+  'near_death',
+  'scrap_hoarder',
+  'nightmare_mode',
+  'outbreak_veteran',
 ];
 
 const DEFAULT_UPGRADE_BASE_COST: Record<UpgradeId, number> = {
@@ -26,6 +45,8 @@ const DEFAULT_UPGRADE_BASE_COST: Record<UpgradeId, number> = {
   greed: 40,
   luck: 40,
   moveSpeed: 35,
+  revive: 220,
+  amount: 450,
 };
 
 const DEFAULT_UPGRADE_COST_STEP: Record<UpgradeId, number> = {
@@ -39,6 +60,8 @@ const DEFAULT_UPGRADE_COST_STEP: Record<UpgradeId, number> = {
   greed: 45,
   luck: 45,
   moveSpeed: 35,
+  revive: 200,
+  amount: 0,
 };
 
 const DEFAULT_UPGRADE_MAX_LEVEL: Record<UpgradeId, number> = {
@@ -52,6 +75,8 @@ const DEFAULT_UPGRADE_MAX_LEVEL: Record<UpgradeId, number> = {
   greed: 5,
   luck: 3,
   moveSpeed: 3,
+  revive: 2,
+  amount: 1,
 };
 
 export type UpgradeCostFn = (id: UpgradeId, currentLevel: number) => number;
@@ -70,20 +95,34 @@ export function createDefaultSave(): SaveData {
       greed: 0,
       luck: 0,
       moveSpeed: 0,
+      revive: 0,
+      amount: 0,
     },
     unlockedCharacters: ['elena'],
     bestTime: {
       highway: 0,
       hospital: 0,
+      subway: 0,
+      biolab: 0,
     },
     bestKills: {
       highway: 0,
       hospital: 0,
+      subway: 0,
+      biolab: 0,
     },
     totalRuns: 0,
     totalKills: 0,
     victories: 0,
     muted: false,
+    unlockedAchievements: [],
+    totalChestsOpened: 0,
+    bossesKilled: 0,
+    maxLevelReached: 0,
+    maxWeaponLevelReached: 0,
+    evolutionsCount: 0,
+    totalScrapEarned: 0,
+    maxSurvivalSec: 0,
   };
 }
 
@@ -91,6 +130,14 @@ function defaultUpgradeCost(id: UpgradeId, currentLevel: number): number {
   const base = DEFAULT_UPGRADE_BASE_COST[id] ?? 120;
   const step = DEFAULT_UPGRADE_COST_STEP[id] ?? 120;
   return base + currentLevel * step;
+}
+
+function safeNonNegInt(val: unknown, fallback = 0): number {
+  return typeof val === 'number' && Number.isFinite(val) ? Math.max(0, Math.floor(val)) : fallback;
+}
+
+function safeNonNegNum(val: unknown, fallback = 0): number {
+  return typeof val === 'number' && Number.isFinite(val) ? Math.max(0, val) : fallback;
 }
 
 function sanitizeSave(raw: unknown): SaveData {
@@ -104,9 +151,7 @@ function sanitizeSave(raw: unknown): SaveData {
   if (obj.upgrades && typeof obj.upgrades === 'object') {
     for (const id of ALL_UPGRADE_IDS) {
       const val = (obj.upgrades as Record<string, unknown>)[id];
-      if (typeof val === 'number' && Number.isFinite(val) && val >= 0) {
-        upgrades[id] = Math.floor(val);
-      }
+      upgrades[id] = safeNonNegInt(val, 0);
     }
   }
 
@@ -121,46 +166,63 @@ function sanitizeSave(raw: unknown): SaveData {
   }
 
   const bestTime: Record<StageId, number> = {
-    highway:
-      obj.bestTime && typeof obj.bestTime.highway === 'number' && Number.isFinite(obj.bestTime.highway)
-        ? Math.max(0, obj.bestTime.highway)
-        : 0,
-    hospital:
-      obj.bestTime && typeof obj.bestTime.hospital === 'number' && Number.isFinite(obj.bestTime.hospital)
-        ? Math.max(0, obj.bestTime.hospital)
-        : 0,
+    highway: 0,
+    hospital: 0,
+    subway: 0,
+    biolab: 0,
+  };
+  const bestKills: Record<StageId, number> = {
+    highway: 0,
+    hospital: 0,
+    subway: 0,
+    biolab: 0,
   };
 
-  const bestKills: Record<StageId, number> = {
-    highway:
-      obj.bestKills && typeof obj.bestKills.highway === 'number' && Number.isFinite(obj.bestKills.highway)
-        ? Math.max(0, Math.floor(obj.bestKills.highway))
-        : 0,
-    hospital:
-      obj.bestKills && typeof obj.bestKills.hospital === 'number' && Number.isFinite(obj.bestKills.hospital)
-        ? Math.max(0, Math.floor(obj.bestKills.hospital))
-        : 0,
-  };
+  for (const stage of ALL_STAGE_IDS) {
+    bestTime[stage] = safeNonNegNum(obj.bestTime?.[stage], 0);
+    bestKills[stage] = safeNonNegInt(obj.bestKills?.[stage], 0);
+  }
+
+  const achSet = new Set<AchievementId>();
+  if (Array.isArray(obj.unlockedAchievements)) {
+    for (const a of obj.unlockedAchievements) {
+      if (typeof a === 'string' && (ALL_ACHIEVEMENT_IDS as string[]).includes(a)) {
+        achSet.add(a as AchievementId);
+      }
+    }
+  }
+
+  const scrap = safeNonNegInt(obj.scrap, 0);
+  const derivedMaxSurvival = Math.max(
+    bestTime.highway,
+    bestTime.hospital,
+    bestTime.subway,
+    bestTime.biolab
+  );
+  const maxSurvivalSec = Math.max(
+    derivedMaxSurvival,
+    safeNonNegNum(obj.maxSurvivalSec, derivedMaxSurvival)
+  );
+  const totalScrapEarned = Math.max(scrap, safeNonNegInt(obj.totalScrapEarned, scrap));
 
   return {
-    scrap: typeof obj.scrap === 'number' && Number.isFinite(obj.scrap) ? Math.max(0, Math.floor(obj.scrap)) : 0,
+    scrap,
     upgrades,
     unlockedCharacters: Array.from(unlockedSet),
     bestTime,
     bestKills,
-    totalRuns:
-      typeof obj.totalRuns === 'number' && Number.isFinite(obj.totalRuns)
-        ? Math.max(0, Math.floor(obj.totalRuns))
-        : 0,
-    totalKills:
-      typeof obj.totalKills === 'number' && Number.isFinite(obj.totalKills)
-        ? Math.max(0, Math.floor(obj.totalKills))
-        : 0,
-    victories:
-      typeof obj.victories === 'number' && Number.isFinite(obj.victories)
-        ? Math.max(0, Math.floor(obj.victories))
-        : 0,
+    totalRuns: safeNonNegInt(obj.totalRuns, 0),
+    totalKills: safeNonNegInt(obj.totalKills, 0),
+    victories: safeNonNegInt(obj.victories, 0),
     muted: Boolean(obj.muted),
+    unlockedAchievements: Array.from(achSet),
+    totalChestsOpened: safeNonNegInt(obj.totalChestsOpened, 0),
+    bossesKilled: safeNonNegInt(obj.bossesKilled, 0),
+    maxLevelReached: safeNonNegInt(obj.maxLevelReached, 0),
+    maxWeaponLevelReached: safeNonNegInt(obj.maxWeaponLevelReached, 0),
+    evolutionsCount: safeNonNegInt(obj.evolutionsCount, 0),
+    totalScrapEarned,
+    maxSurvivalSec,
   };
 }
 
@@ -187,6 +249,7 @@ export function addScrap(data: SaveData, amount: number): SaveData {
   const next: SaveData = {
     ...data,
     scrap: data.scrap + safeAmount,
+    totalScrapEarned: data.totalScrapEarned + safeAmount,
   };
   saveData(next);
   return next;
@@ -196,7 +259,7 @@ export function buyUpgrade(
   data: SaveData,
   id: UpgradeId,
   costOverride?: number,
-  maxLevelOverride?: number,
+  maxLevelOverride?: number
 ): { save: SaveData; ok: boolean } {
   const current = data.upgrades[id] ?? 0;
   const maxLevel = maxLevelOverride ?? DEFAULT_UPGRADE_MAX_LEVEL[id] ?? 5;
@@ -227,7 +290,7 @@ export function buyUpgrade(
 
 export function refundAllUpgrades(
   data: SaveData,
-  costFn: UpgradeCostFn = defaultUpgradeCost,
+  costFn: UpgradeCostFn = defaultUpgradeCost
 ): SaveData {
   let refunded = 0;
   const resetUpgrades = { ...data.upgrades };
@@ -252,7 +315,7 @@ export function refundAllUpgrades(
 export function unlockCharacter(
   data: SaveData,
   characterId: CharacterId,
-  cost = 0,
+  cost = 0
 ): { save: SaveData; ok: boolean } {
   if (data.unlockedCharacters.includes(characterId)) {
     return { save: data, ok: true };
@@ -271,6 +334,45 @@ export function unlockCharacter(
   return { save: next, ok: true };
 }
 
+export function applyAchievements(
+  data: SaveData,
+  newlyUnlockedIds: AchievementId[],
+  bonusScrap: number,
+  freeCharacterIds: CharacterId[] = []
+): SaveData {
+  const achSet = new Set<AchievementId>(data.unlockedAchievements);
+  let changed = false;
+  for (const id of newlyUnlockedIds) {
+    if (!achSet.has(id)) {
+      achSet.add(id);
+      changed = true;
+    }
+  }
+
+  const charSet = new Set<CharacterId>(data.unlockedCharacters);
+  for (const cid of freeCharacterIds) {
+    if (!charSet.has(cid)) {
+      charSet.add(cid);
+      changed = true;
+    }
+  }
+
+  const safeBonus = Number.isFinite(bonusScrap) ? Math.max(0, Math.floor(bonusScrap)) : 0;
+  if (!changed && safeBonus <= 0) {
+    return data;
+  }
+
+  const next: SaveData = {
+    ...data,
+    scrap: data.scrap + safeBonus,
+    totalScrapEarned: data.totalScrapEarned + safeBonus,
+    unlockedAchievements: Array.from(achSet),
+    unlockedCharacters: Array.from(charSet),
+  };
+  saveData(next);
+  return next;
+}
+
 export function recordRunResult(
   data: SaveData,
   result: {
@@ -280,7 +382,14 @@ export function recordRunResult(
     scrapEarned: number;
     victory: boolean;
     newlyUnlocked?: CharacterId[];
-  },
+    bossesKilled?: number;
+    chestsOpened?: number;
+    evolutionsCount?: number;
+    maxLevelReached?: number;
+    maxWeaponLevelReached?: number;
+    totalScrapEarned?: number;
+    maxSurvivalSec?: number;
+  }
 ): { save: SaveData; newRecord: boolean } {
   const prevBestTime = data.bestTime[result.stageId] ?? 0;
   const prevBestKills = data.bestKills[result.stageId] ?? 0;
@@ -312,6 +421,23 @@ export function recordRunResult(
     totalRuns: data.totalRuns + 1,
     totalKills: data.totalKills + newKills,
     victories: data.victories + (result.victory ? 1 : 0),
+    bossesKilled: data.bossesKilled + safeNonNegInt(result.bossesKilled, 0),
+    totalChestsOpened: data.totalChestsOpened + safeNonNegInt(result.chestsOpened, 0),
+    evolutionsCount: data.evolutionsCount + safeNonNegInt(result.evolutionsCount, 0),
+    maxLevelReached: Math.max(data.maxLevelReached, safeNonNegInt(result.maxLevelReached, 0)),
+    maxWeaponLevelReached: Math.max(
+      data.maxWeaponLevelReached,
+      safeNonNegInt(result.maxWeaponLevelReached, 0)
+    ),
+    totalScrapEarned: Math.max(
+      data.totalScrapEarned + scrapEarned,
+      safeNonNegInt(result.totalScrapEarned, 0)
+    ),
+    maxSurvivalSec: Math.max(
+      data.maxSurvivalSec,
+      newTime,
+      safeNonNegNum(result.maxSurvivalSec, 0)
+    ),
   };
 
   saveData(next);

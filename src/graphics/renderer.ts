@@ -152,9 +152,9 @@ export class Renderer {
     // 6. Particles
     this.drawParticles(ctx, state.particles, camLeft, camTop, w, h);
 
-    // 7. Hospital concrete wall caps drawn over edge bleed
-    if (state.stageId === 'hospital') {
-      this.drawHospitalWallCaps(ctx, camLeft, w);
+    // 7. Corridor concrete wall caps drawn over edge bleed
+    if (state.stageId !== 'highway') {
+      this.drawHospitalWallCaps(ctx, camLeft, w, state.stageId);
     }
 
     // 8. World-space player HP bar + enemy mini HP bars
@@ -190,9 +190,73 @@ export class Renderer {
   ): void {
     if (stageId === 'highway') {
       this.drawHighwayBackground(ctx, camLeft, camTop, w, h);
+    } else if (stageId === 'subway') {
+      this.drawCorridorBackground(ctx, camLeft, camTop, w, h, 295, '#19222b', '#141c24', 'rgba(56, 189, 248, 0.2)', '#070c12', 'subway');
+    } else if (stageId === 'biolab') {
+      this.drawCorridorBackground(ctx, camLeft, camTop, w, h, 420, '#182420', '#131d19', 'rgba(132, 204, 22, 0.24)', '#060d0a', 'biolab');
     } else {
       this.drawHospitalBackground(ctx, camLeft, camTop, w, h, elapsedSec);
     }
+  }
+
+  private drawCorridorBackground(
+    ctx: CanvasRenderingContext2D,
+    camLeft: number,
+    camTop: number,
+    w: number,
+    h: number,
+    halfH: number,
+    tileA: string,
+    tileB: string,
+    stripeColor: string,
+    bgColor: string,
+    kind: 'subway' | 'biolab'
+  ): void {
+    ctx.fillStyle = bgColor;
+    ctx.fillRect(0, 0, w, h);
+
+    const tileSize = 48;
+    const startX = Math.floor(camLeft / tileSize) - 1;
+    const endX = Math.ceil((camLeft + w) / tileSize) + 1;
+    const minTileY = Math.floor(-halfH / tileSize) - 1;
+    const maxTileY = Math.ceil(halfH / tileSize) + 1;
+
+    for (let ty = minTileY; ty <= maxTileY; ty++) {
+      const worldY = ty * tileSize;
+      if (worldY + tileSize < -halfH - 24 || worldY > halfH + 24) continue;
+      const sy = worldY - camTop;
+
+      for (let tx = startX; tx <= endX; tx++) {
+        const sx = tx * tileSize - camLeft;
+        const checker = ((tx + ty) & 1) === 0;
+        ctx.fillStyle = checker ? tileA : tileB;
+        ctx.fillRect(sx, sy, tileSize, tileSize);
+
+        ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(sx + 0.5, sy + 0.5, tileSize - 1, tileSize - 1);
+
+        if (kind === 'subway' && Math.abs(worldY + tileSize / 2) < 90 && (tx & 1) === 0) {
+          ctx.fillStyle = 'rgba(120, 113, 108, 0.25)';
+          ctx.fillRect(sx + 16, sy + 4, 10, tileSize - 8);
+        }
+        if (kind === 'biolab' && (hash2i(tx, ty) % 11 === 0)) {
+          ctx.fillStyle = 'rgba(132, 204, 22, 0.08)';
+          ctx.fillRect(sx + 6, sy + 6, tileSize - 12, tileSize - 12);
+        }
+      }
+    }
+
+    if (kind === 'subway') {
+      // Twin steel railway track lines
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.35)';
+      ctx.fillRect(0, -34 - camTop, w, 4);
+      ctx.fillRect(0, 30 - camTop, w, 4);
+    }
+
+    const centerY = -camTop;
+    ctx.fillStyle = stripeColor;
+    ctx.fillRect(0, centerY - 2, w, 4);
   }
 
   private drawHighwayBackground(
@@ -392,30 +456,32 @@ export class Renderer {
     }
   }
 
-  private drawHospitalWallCaps(ctx: CanvasRenderingContext2D, camLeft: number, w: number): void {
+  private drawHospitalWallCaps(ctx: CanvasRenderingContext2D, camLeft: number, w: number, stageId: StageId = 'hospital'): void {
     const wallLeft = Math.floor(camLeft / 64) * 64 - 64;
     const wallRight = camLeft + w + 128;
     const wallThickness = 90;
+    const halfH = stageId === 'subway' ? 295 : stageId === 'biolab' ? 420 : HOSPITAL_PLAY_HALF_H;
+    const accent = stageId === 'subway' ? 'rgba(56, 189, 248, 0.35)' : stageId === 'biolab' ? 'rgba(132, 204, 22, 0.35)' : 'rgba(245, 158, 11, 0.35)';
 
     // Top concrete wall
-    const topY = -HOSPITAL_PLAY_HALF_H - wallThickness;
+    const topY = -halfH - wallThickness;
     ctx.fillStyle = '#151920';
     ctx.fillRect(wallLeft, topY, wallRight - wallLeft, wallThickness);
     ctx.fillStyle = '#28303b';
-    ctx.fillRect(wallLeft, -HOSPITAL_PLAY_HALF_H - 18, wallRight - wallLeft, 18);
+    ctx.fillRect(wallLeft, -halfH - 18, wallRight - wallLeft, 18);
     // Hazard stripes along wall base
     for (let x = wallLeft; x < wallRight; x += 64) {
-      ctx.fillStyle = 'rgba(245, 158, 11, 0.35)';
-      ctx.fillRect(x, -HOSPITAL_PLAY_HALF_H - 6, 30, 5);
+      ctx.fillStyle = accent;
+      ctx.fillRect(x, -halfH - 6, 30, 5);
       // Wall pillar seam
       ctx.fillStyle = '#0e1116';
       ctx.fillRect(x, topY, 3, wallThickness);
     }
     ctx.fillStyle = '#090b0f';
-    ctx.fillRect(wallLeft, -HOSPITAL_PLAY_HALF_H - 1, wallRight - wallLeft, 2);
+    ctx.fillRect(wallLeft, -halfH - 1, wallRight - wallLeft, 2);
 
     // Bottom concrete wall
-    const botY = HOSPITAL_PLAY_HALF_H;
+    const botY = halfH;
     ctx.fillStyle = '#151920';
     ctx.fillRect(wallLeft, botY, wallRight - wallLeft, wallThickness);
     ctx.fillStyle = '#232a34';
@@ -954,6 +1020,128 @@ export class Renderer {
           ctx.beginPath();
           ctx.arc(p.x - 2, p.y - 2, p.radius * 0.35, 0, Math.PI * 2);
           ctx.fill();
+          ctx.restore();
+          break;
+        }
+
+        case 'flame': {
+          const isHell = p.weaponId === 'hellstorm_jet';
+          const alpha = Math.max(0.15, p.life / Math.max(0.01, p.maxLife));
+          ctx.save();
+          ctx.globalAlpha = alpha * 0.85;
+          const grad = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, p.radius);
+          if (isHell) {
+            grad.addColorStop(0, '#f0f9ff');
+            grad.addColorStop(0.45, '#38bdf8');
+            grad.addColorStop(1, 'rgba(249, 115, 22, 0)');
+          } else {
+            grad.addColorStop(0, '#fef08a');
+            grad.addColorStop(0.5, '#f97316');
+            grad.addColorStop(1, 'rgba(220, 38, 38, 0)');
+          }
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          break;
+        }
+
+        case 'boomerang': {
+          const isVortex = p.weaponId === 'vortex_glaive';
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(elapsedSec * 16 + p.uid);
+          ctx.strokeStyle = isVortex ? '#38bdf8' : '#e2e8f0';
+          ctx.lineWidth = isVortex ? 5 : 4;
+          ctx.beginPath();
+          ctx.arc(0, 0, Math.max(8, p.radius * 0.8), 0, Math.PI * 1.65);
+          ctx.stroke();
+          ctx.fillStyle = isVortex ? '#c084fc' : '#facc15';
+          ctx.beginPath();
+          ctx.arc(0, 0, 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          break;
+        }
+
+        case 'turret_drone': {
+          const isRail = p.weaponId === 'railgun_drone';
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.fillStyle = '#334155';
+          ctx.strokeStyle = isRail ? '#38bdf8' : '#facc15';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, 10, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = isRail ? '#e0f2fe' : '#fde047';
+          ctx.beginPath();
+          ctx.arc(0, 0, 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          break;
+        }
+
+        case 'rail_beam': {
+          const alpha = Math.min(1, p.life / Math.max(0.01, p.maxLife));
+          const sx = p.targetX !== undefined ? p.targetX : player.x;
+          const sy = p.targetY !== undefined ? p.targetY : player.y;
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+          ctx.lineWidth = 10 * alpha + 2;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(p.x, p.y);
+          ctx.stroke();
+          ctx.strokeStyle = '#f0f9ff';
+          ctx.lineWidth = 3 * alpha + 1;
+          ctx.stroke();
+          ctx.restore();
+          break;
+        }
+
+        case 'grenade': {
+          const prog = 1 - Math.max(0, p.life / Math.max(0.01, p.maxLife));
+          const lift = Math.sin(prog * Math.PI) * 44;
+          ctx.save();
+          ctx.fillStyle = 'rgba(0,0,0,0.3)';
+          ctx.beginPath();
+          ctx.ellipse(p.x, p.y + 4, 6, 3, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#4d7c0f';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y - lift, 6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = Math.floor(elapsedSec * 14) % 2 === 0 ? '#ef4444' : '#fde047';
+          ctx.beginPath();
+          ctx.arc(p.x + 2, p.y - lift - 2, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          break;
+        }
+
+        case 'nuke_strike': {
+          const ratio = 1 - Math.max(0, p.life / Math.max(0.01, p.maxLife));
+          const r = Math.max(12, p.radius * (0.35 + ratio * 0.85));
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, 1 - ratio * 0.85);
+          const g = ctx.createRadialGradient(p.x, p.y, 4, p.x, p.y, r);
+          g.addColorStop(0, 'rgba(255, 251, 235, 0.92)');
+          g.addColorStop(0.5, 'rgba(249, 115, 22, 0.55)');
+          g.addColorStop(1, 'rgba(220, 38, 38, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(254, 240, 138, 0.85)';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          ctx.stroke();
           ctx.restore();
           break;
         }

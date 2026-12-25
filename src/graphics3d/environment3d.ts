@@ -1,12 +1,16 @@
 // Procedural 3D lighting, fog, scrolling textures, and pooled stage architecture
-// for Outbreak Survivors ('highway' and 'hospital').
+// for Outbreak Survivors ('highway', 'hospital', 'subway', and 'biolab').
 
 import * as THREE from 'three';
 import type { StageId } from '../game/types';
 import {
   type ActionLightAllocator,
+  BIOLAB_CORRIDOR_HALF_Z,
+  BIOLAB_WALL_Z,
   HOSPITAL_CORRIDOR_HALF_Z,
   HOSPITAL_WALL_Z,
+  SUBWAY_CORRIDOR_HALF_Z,
+  SUBWAY_WALL_Z,
 } from './constants3d';
 
 const HIGHWAY_BAY_LENGTH = 22;
@@ -18,6 +22,14 @@ const OUTER_TILE_WORLD = 20;
 const HOSPITAL_BAY_LENGTH = 8;
 const HOSPITAL_BAY_COUNT = 21; // 168m total span along X
 const HOSPITAL_FLOOR_WIDTH = 32; // slightly wider than corridor walls at +-14.4
+
+const SUBWAY_BAY_LENGTH = 8;
+const SUBWAY_BAY_COUNT = 21; // 168m total span along X
+const SUBWAY_FLOOR_WIDTH = 28; // z in [-14, +14] around narrow +-12.6 tunnel walls
+
+const BIOLAB_BAY_LENGTH = 8;
+const BIOLAB_BAY_COUNT = 21; // 168m total span along X
+const BIOLAB_FLOOR_WIDTH = 38; // z in [-19, +19] around +-17.6 containment walls
 
 const ACTION_LIGHT_POOL_SIZE = 6;
 
@@ -51,6 +63,24 @@ const STAGE_FOG_CONFIG: Record<
     moonColor: 0x9ad0ce,
     moonIntensity: 2.15,
   },
+  subway: {
+    color: 0x09131c,
+    density: 0.012,
+    hemiSky: 0x4e7aa0,
+    hemiGround: 0x1b2430,
+    hemiIntensity: 1.26,
+    moonColor: 0x93c5fd,
+    moonIntensity: 2.18,
+  },
+  biolab: {
+    color: 0x091612,
+    density: 0.011,
+    hemiSky: 0x417a69,
+    hemiGround: 0x172621,
+    hemiIntensity: 1.28,
+    moonColor: 0x86efac,
+    moonIntensity: 2.12,
+  },
 };
 
 interface HighwayBay {
@@ -77,6 +107,28 @@ interface HospitalBay {
   propNorthGurney: THREE.Group;
   propNorthCabinet: THREE.Group;
   propSouthDebris: THREE.Group;
+}
+
+interface SubwayBay {
+  group: THREE.Group;
+  bayIndex: number;
+  solidNorthWall: THREE.Mesh;
+  alcoveBackWall: THREE.Mesh;
+  carGroup: THREE.Group;
+  carWindowMat: THREE.MeshBasicMaterial;
+  stripMat: THREE.MeshBasicMaterial;
+  stripGlowMat: THREE.MeshBasicMaterial;
+  southStripMat: THREE.MeshBasicMaterial;
+}
+
+interface BiolabBay {
+  group: THREE.Group;
+  bayIndex: number;
+  vatCoreMat: THREE.MeshBasicMaterial;
+  vatGlowMat: THREE.MeshBasicMaterial;
+  beaconMat: THREE.MeshBasicMaterial;
+  beaconSouthMat: THREE.MeshBasicMaterial;
+  vatGroup: THREE.Group;
 }
 
 /** Deterministic pseudo-random in [0, 1) keyed on integer coordinates. */
@@ -566,6 +618,302 @@ function buildLightConeTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function buildSubwayFloorTexture(anisotropy: number): {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
+  const W = 1024;
+  const H = 1024;
+  const { canvas, ctx } = makeCanvas(W, H);
+  const { canvas: rCanvas, ctx: rCtx } = makeCanvas(512, 512);
+
+  // Outer concrete station platforms (top/bottom edges) + sunken dark ballast railbed (center)
+  ctx.fillStyle = '#252e38';
+  ctx.fillRect(0, 0, W, H);
+  rCtx.fillStyle = '#d4d4d4';
+  rCtx.fillRect(0, 0, 512, 512);
+
+  const bedTop = Math.floor(H * 0.25);
+  const bedBot = Math.floor(H * 0.75);
+  ctx.fillStyle = '#171d24';
+  ctx.fillRect(0, bedTop, W, bedBot - bedTop);
+
+  // Concrete platform slab joints
+  ctx.strokeStyle = 'rgba(10, 15, 22, 0.65)';
+  ctx.lineWidth = 3;
+  for (let x = 0; x <= W; x += 128) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, bedTop);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x, bedBot);
+    ctx.lineTo(x, H);
+    ctx.stroke();
+  }
+
+  // Yellow tactile safety platform edges flanking the tracks
+  ctx.fillStyle = '#b48a12';
+  ctx.fillRect(0, bedTop - 20, W, 16);
+  ctx.fillRect(0, bedBot + 4, W, 16);
+  ctx.fillStyle = 'rgba(18, 22, 28, 0.45)';
+  for (let x = 0; x < W; x += 16) {
+    ctx.fillRect(x, bedTop - 20, 4, 16);
+    ctx.fillRect(x, bedBot + 4, 4, 16);
+  }
+
+  // Gravel ballast stones inside track bed
+  for (let i = 0; i < 6500; i++) {
+    const x = hash2(i, 907) * W;
+    const y = bedTop + hash2(i, 919) * (bedBot - bedTop);
+    const bright = hash2(i, 929) > 0.48;
+    ctx.fillStyle = bright
+      ? `rgba(88, 104, 122, ${(0.08 + hash2(i, 937) * 0.14).toFixed(3)})`
+      : `rgba(8, 12, 18, ${(0.18 + hash2(i, 947) * 0.22).toFixed(3)})`;
+    ctx.fillRect(x, y, 3, 2.5);
+  }
+
+  // Dual railway tracks: weathered wooden sleepers + twin steel rails
+  const tracks = [H * 0.38, H * 0.62];
+  for (const ty of tracks) {
+    const sleeperH = 148;
+    for (let x = 14; x < W; x += 64) {
+      const shade = Math.round(38 + (hash2(x, Math.round(ty)) - 0.5) * 14);
+      ctx.fillStyle = `rgb(${shade + 10}, ${shade}, ${shade - 6})`;
+      ctx.fillRect(x, ty - sleeperH * 0.5, 22, sleeperH);
+      ctx.fillStyle = 'rgba(8, 10, 14, 0.45)';
+      ctx.fillRect(x + 20, ty - sleeperH * 0.5, 4, sleeperH);
+    }
+
+    // Twin steel rails (glossy highlights in roughness map)
+    for (const ro of [-46, 46]) {
+      const ry = ty + ro;
+      ctx.fillStyle = '#363f4a';
+      ctx.fillRect(0, ry - 8, W, 16);
+      ctx.fillStyle = '#8fa3b8';
+      ctx.fillRect(0, ry - 4, W, 5);
+      ctx.fillStyle = '#1f2630';
+      ctx.fillRect(0, ry + 3, W, 4);
+
+      const rry = (ry / H) * 512;
+      rCtx.fillStyle = '#4a4a4a';
+      rCtx.fillRect(0, rry - 4, 512, 8);
+    }
+  }
+
+  // Concrete damp grime & rust stains
+  for (let i = 0; i < 16; i++) {
+    const sx = hash2(i, 967) * W;
+    const sy = hash2(i, 977) * H;
+    const rad = 28 + hash2(i, 983) * 68;
+    const g = ctx.createRadialGradient(sx, sy, 2, sx, sy, rad);
+    if (hash2(i, 991) > 0.58) {
+      g.addColorStop(0, 'rgba(66, 38, 22, 0.32)');
+      g.addColorStop(1, 'rgba(66, 38, 22, 0)');
+    } else {
+      g.addColorStop(0, 'rgba(10, 18, 28, 0.36)');
+      g.addColorStop(1, 'rgba(10, 18, 28, 0)');
+    }
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(sx, sy, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  return {
+    map: makeTexture(canvas, SUBWAY_BAY_COUNT, 1, anisotropy, true, true),
+    roughnessMap: makeTexture(rCanvas, SUBWAY_BAY_COUNT, 1, anisotropy, false, true),
+  };
+}
+
+function buildSubwayWallTexture(anisotropy: number): THREE.CanvasTexture {
+  const W = 512;
+  const H = 256;
+  const { canvas, ctx } = makeCanvas(W, H);
+
+  ctx.fillStyle = '#25313c';
+  ctx.fillRect(0, 0, W, H);
+
+  // Grimy rectangular metro ceramic tiles
+  ctx.strokeStyle = 'rgba(11, 17, 24, 0.72)';
+  ctx.lineWidth = 2;
+  for (let x = 0; x <= W; x += 42) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, H);
+    ctx.stroke();
+  }
+  for (let y = 0; y <= H; y += 22) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(W, y);
+    ctx.stroke();
+  }
+
+  // Subtle cyan/blue transit stripe band
+  ctx.fillStyle = '#0c4a6e';
+  ctx.fillRect(0, 108, W, 28);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(0, 106, W, 4);
+  ctx.fillRect(0, 134, W, 4);
+
+  // Vertical soot & damp water streaks
+  for (let i = 0; i < 20; i++) {
+    const dx = hash2(i, 1009) * W;
+    const len = 40 + hash2(i, 1013) * 140;
+    const g = ctx.createLinearGradient(dx, 0, dx, len);
+    g.addColorStop(0, 'rgba(6, 11, 18, 0.62)');
+    g.addColorStop(1, 'rgba(6, 11, 18, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(dx, 0, 5 + hash2(i, 1019) * 14, len);
+  }
+
+  // Bottom grime darkening
+  const bot = ctx.createLinearGradient(0, H - 48, 0, H);
+  bot.addColorStop(0, 'rgba(6, 10, 15, 0)');
+  bot.addColorStop(1, 'rgba(6, 10, 15, 0.8)');
+  ctx.fillStyle = bot;
+  ctx.fillRect(0, H - 48, W, 48);
+
+  return makeTexture(canvas, 2, 1, anisotropy, true, true);
+}
+
+function buildBiolabFloorTexture(anisotropy: number): {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
+  const S = 1024;
+  const { canvas, ctx } = makeCanvas(S, S);
+  const { canvas: rCanvas, ctx: rCtx } = makeCanvas(512, 512);
+
+  // Base industrial dark-steel plate
+  ctx.fillStyle = '#1b2624';
+  ctx.fillRect(0, 0, S, S);
+  rCtx.fillStyle = '#9a9a9a';
+  rCtx.fillRect(0, 0, 512, 512);
+
+  // Steel grate sub-grid pattern
+  const cells = 8;
+  const cellPx = S / cells;
+  for (let gx = 0; gx < cells; gx++) {
+    for (let gy = 0; gy < cells; gy++) {
+      const x = gx * cellPx;
+      const y = gy * cellPx;
+      const isGrate = (gx + gy) % 3 === 0;
+      if (isGrate) {
+        ctx.fillStyle = '#101817';
+        ctx.fillRect(x + 6, y + 6, cellPx - 12, cellPx - 12);
+        // Subtle glowing bio-green conduit running beneath open grates
+        if (gy === 2 || gy === 5) {
+          ctx.fillStyle = 'rgba(34, 197, 94, 0.24)';
+          ctx.fillRect(x + 6, y + cellPx * 0.42, cellPx - 12, 18);
+          ctx.fillStyle = 'rgba(134, 239, 172, 0.34)';
+          ctx.fillRect(x + 6, y + cellPx * 0.46, cellPx - 12, 6);
+        }
+        // Grate steel crossbars
+        ctx.fillStyle = '#2b3a37';
+        for (let bx = x + 12; bx < x + cellPx - 10; bx += 18) {
+          ctx.fillRect(bx, y + 6, 6, cellPx - 12);
+        }
+        for (let by = y + 14; by < y + cellPx - 10; by += 26) {
+          ctx.fillRect(x + 6, by, cellPx - 12, 5);
+        }
+      } else {
+        const jitter = (hash2(gx + 3, gy + 7) - 0.5) * 10;
+        ctx.fillStyle = `rgb(${Math.round(35 + jitter)}, ${Math.round(48 + jitter)}, ${Math.round(45 + jitter)})`;
+        ctx.fillRect(x + 4, y + 4, cellPx - 8, cellPx - 8);
+        // Corner rivets
+        ctx.fillStyle = '#4e635f';
+        for (const rx of [x + 12, x + cellPx - 16]) {
+          for (const ry of [y + 12, y + cellPx - 16]) {
+            ctx.fillRect(rx, ry, 5, 5);
+          }
+        }
+        // Glossy metallic plate sheen in roughness map
+        const rx = Math.round(x * 0.5);
+        const ry = Math.round(y * 0.5);
+        rCtx.fillStyle = '#6f6f6f';
+        rCtx.fillRect(rx + 2, ry + 2, Math.round(cellPx * 0.5) - 4, Math.round(cellPx * 0.5) - 4);
+      }
+      ctx.strokeStyle = '#0d1413';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(x + 2, y + 2, cellPx - 4, cellPx - 4);
+    }
+  }
+
+  // Faint longitudinal bio-green coolant pipe seam across entire floor
+  for (const py of [S * 0.25, S * 0.75]) {
+    ctx.fillStyle = 'rgba(22, 163, 74, 0.22)';
+    ctx.fillRect(0, py - 10, S, 20);
+    ctx.fillStyle = 'rgba(134, 239, 172, 0.35)';
+    ctx.fillRect(0, py - 3, S, 6);
+  }
+
+  // Subtle dried spills & scuffs
+  for (let i = 0; i < 16; i++) {
+    const sx = hash2(i, 1103) * S;
+    const sy = hash2(i, 1117) * S;
+    const rad = 26 + hash2(i, 1123) * 62;
+    const g = ctx.createRadialGradient(sx, sy, 2, sx, sy, rad);
+    g.addColorStop(0, hash2(i, 1129) > 0.45 ? 'rgba(34, 197, 94, 0.16)' : 'rgba(8, 12, 11, 0.32)');
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(sx, sy, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const repeatY = BIOLAB_FLOOR_WIDTH / BIOLAB_BAY_LENGTH;
+  return {
+    map: makeTexture(canvas, BIOLAB_BAY_COUNT, repeatY, anisotropy, true, false),
+    roughnessMap: makeTexture(rCanvas, BIOLAB_BAY_COUNT, repeatY, anisotropy, false, false),
+  };
+}
+
+function buildBiolabWallTexture(anisotropy: number): THREE.CanvasTexture {
+  const W = 512;
+  const H = 256;
+  const { canvas, ctx } = makeCanvas(W, H);
+
+  ctx.fillStyle = '#1f2b29';
+  ctx.fillRect(0, 0, W, H);
+
+  // Heavy bulkhead panels
+  for (let x = 0; x < W; x += 128) {
+    ctx.fillStyle = '#263432';
+    ctx.fillRect(x + 6, 8, 116, H - 16);
+    ctx.strokeStyle = '#0f1716';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(x + 6, 8, 116, H - 16);
+    // Faint backlit emerald slit near top
+    ctx.fillStyle = 'rgba(74, 222, 128, 0.38)';
+    ctx.fillRect(x + 28, 30, 72, 6);
+  }
+
+  // Quarantine hazard stripe band
+  const bandY = 148;
+  const bandH = 22;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, bandY, W, bandH);
+  ctx.clip();
+  ctx.fillStyle = '#eab308';
+  ctx.fillRect(0, bandY, W, bandH);
+  ctx.fillStyle = '#111817';
+  for (let x = -bandH; x < W + bandH; x += 28) {
+    ctx.beginPath();
+    ctx.moveTo(x, bandY + bandH);
+    ctx.lineTo(x + 14, bandY + bandH);
+    ctx.lineTo(x + 28, bandY);
+    ctx.lineTo(x + 14, bandY);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+
+  return makeTexture(canvas, 2, 1, anisotropy, true, true);
+}
+
 export class Environment3D implements ActionLightAllocator {
   private readonly scene: THREE.Scene;
   private readonly fog: THREE.FogExp2;
@@ -575,12 +923,18 @@ export class Environment3D implements ActionLightAllocator {
   private readonly actionLights: THREE.PointLight[] = [];
   private actionLightCount = 0;
 
-  // Two subtle dedicated flickering hospital strobe lights (don't steal action light pool!)
+  // Dedicated subtle flickering lights for indoor corridors (don't steal action light pool!)
   private readonly hospitalStrobeRed: THREE.PointLight;
   private readonly hospitalStrobeGreen: THREE.PointLight;
+  private readonly subwayCyanLightA: THREE.PointLight;
+  private readonly subwayCyanLightB: THREE.PointLight;
+  private readonly biolabGreenLight: THREE.PointLight;
+  private readonly biolabRedLight: THREE.PointLight;
 
   private readonly highwayGroup = new THREE.Group();
   private readonly hospitalGroup = new THREE.Group();
+  private readonly subwayGroup = new THREE.Group();
+  private readonly biolabGroup = new THREE.Group();
 
   private readonly highwayRoadMesh: THREE.Mesh;
   private readonly highwayOuterMesh: THREE.Mesh;
@@ -590,6 +944,14 @@ export class Environment3D implements ActionLightAllocator {
   private readonly hospitalFloorMesh: THREE.Mesh;
   private readonly hospitalBackingMesh: THREE.Mesh;
   private readonly hospitalBays: HospitalBay[] = [];
+
+  private readonly subwayFloorMesh: THREE.Mesh;
+  private readonly subwayBackingMesh: THREE.Mesh;
+  private readonly subwayBays: SubwayBay[] = [];
+
+  private readonly biolabFloorMesh: THREE.Mesh;
+  private readonly biolabBackingMesh: THREE.Mesh;
+  private readonly biolabBays: BiolabBay[] = [];
 
   private readonly geometriesToDispose: THREE.BufferGeometry[] = [];
   private readonly materialsToDispose: THREE.Material[] = [];
@@ -650,17 +1012,29 @@ export class Environment3D implements ActionLightAllocator {
       this.scene.add(pl);
     }
 
-    // 5. Dedicated subtle flickering emergency lights for hospital corridor
+    // 5. Dedicated subtle flickering emergency/fluorescent lights for indoor stages
     this.hospitalStrobeRed = new THREE.PointLight(0xef4444, 0, 15, 1.25);
     this.hospitalStrobeGreen = new THREE.PointLight(0x22c55e, 0, 14, 1.25);
+    this.subwayCyanLightA = new THREE.PointLight(0x67e8f9, 0, 16, 1.25);
+    this.subwayCyanLightB = new THREE.PointLight(0x38bdf8, 0, 16, 1.25);
+    this.biolabGreenLight = new THREE.PointLight(0x4ade80, 0, 18, 1.2);
+    this.biolabRedLight = new THREE.PointLight(0xef4444, 0, 15, 1.25);
     this.scene.add(this.hospitalStrobeRed);
     this.scene.add(this.hospitalStrobeGreen);
+    this.scene.add(this.subwayCyanLightA);
+    this.scene.add(this.subwayCyanLightB);
+    this.scene.add(this.biolabGreenLight);
+    this.scene.add(this.biolabRedLight);
 
     // Build shared textures
     const roadTex = buildHighwayRoadTexture(maxAniso);
     const outerTex = buildOuterWastelandTexture(maxAniso);
     const hospFloorTex = buildHospitalFloorTexture(maxAniso);
     const hospWallTex = buildHospitalWallTexture(maxAniso);
+    const subwayFloorTex = buildSubwayFloorTexture(maxAniso);
+    const subwayWallTex = buildSubwayWallTexture(maxAniso);
+    const biolabFloorTex = buildBiolabFloorTexture(maxAniso);
+    const biolabWallTex = buildBiolabWallTexture(maxAniso);
     const hazardTex = buildHazardStripeTexture(maxAniso);
     const glowDiscTex = buildGlowDiscTexture();
     const lightConeTex = buildLightConeTexture();
@@ -673,6 +1047,12 @@ export class Environment3D implements ActionLightAllocator {
       hospFloorTex.map,
       hospFloorTex.roughnessMap,
       hospWallTex,
+      subwayFloorTex.map,
+      subwayFloorTex.roughnessMap,
+      subwayWallTex,
+      biolabFloorTex.map,
+      biolabFloorTex.roughnessMap,
+      biolabWallTex,
       hazardTex,
       glowDiscTex,
       lightConeTex
@@ -741,6 +1121,68 @@ export class Environment3D implements ActionLightAllocator {
 
     this.buildHospitalBays(hospWallTex, hazardTex, glowDiscTex);
     this.scene.add(this.hospitalGroup);
+
+    // --- SUBWAY STAGE ---
+    const subwayFloorGeo = new THREE.PlaneGeometry(
+      SUBWAY_BAY_LENGTH * SUBWAY_BAY_COUNT,
+      SUBWAY_FLOOR_WIDTH
+    );
+    subwayFloorGeo.rotateX(-Math.PI / 2);
+    const subwayFloorMat = new THREE.MeshStandardMaterial({
+      map: subwayFloorTex.map,
+      roughnessMap: subwayFloorTex.roughnessMap,
+      roughness: 0.88,
+      metalness: 0.14,
+    });
+    this.subwayFloorMesh = new THREE.Mesh(subwayFloorGeo, subwayFloorMat);
+    this.subwayFloorMesh.position.y = 0.0;
+    this.subwayFloorMesh.receiveShadow = true;
+    this.subwayGroup.add(this.subwayFloorMesh);
+    this.geometriesToDispose.push(subwayFloorGeo);
+    this.materialsToDispose.push(subwayFloorMat);
+
+    const subwayBackingGeo = new THREE.PlaneGeometry(OUTER_GROUND_SIZE, OUTER_GROUND_SIZE);
+    subwayBackingGeo.rotateX(-Math.PI / 2);
+    const subwayBackingMat = new THREE.MeshBasicMaterial({ color: 0x050a10 });
+    this.subwayBackingMesh = new THREE.Mesh(subwayBackingGeo, subwayBackingMat);
+    this.subwayBackingMesh.position.y = -0.06;
+    this.subwayGroup.add(this.subwayBackingMesh);
+    this.geometriesToDispose.push(subwayBackingGeo);
+    this.materialsToDispose.push(subwayBackingMat);
+
+    this.buildSubwayBays(subwayWallTex, glowDiscTex);
+    this.scene.add(this.subwayGroup);
+
+    // --- BIOLAB STAGE ---
+    const biolabFloorGeo = new THREE.PlaneGeometry(
+      BIOLAB_BAY_LENGTH * BIOLAB_BAY_COUNT,
+      BIOLAB_FLOOR_WIDTH
+    );
+    biolabFloorGeo.rotateX(-Math.PI / 2);
+    const biolabFloorMat = new THREE.MeshStandardMaterial({
+      map: biolabFloorTex.map,
+      roughnessMap: biolabFloorTex.roughnessMap,
+      roughness: 0.72,
+      metalness: 0.28,
+    });
+    this.biolabFloorMesh = new THREE.Mesh(biolabFloorGeo, biolabFloorMat);
+    this.biolabFloorMesh.position.y = 0.0;
+    this.biolabFloorMesh.receiveShadow = true;
+    this.biolabGroup.add(this.biolabFloorMesh);
+    this.geometriesToDispose.push(biolabFloorGeo);
+    this.materialsToDispose.push(biolabFloorMat);
+
+    const biolabBackingGeo = new THREE.PlaneGeometry(OUTER_GROUND_SIZE, OUTER_GROUND_SIZE);
+    biolabBackingGeo.rotateX(-Math.PI / 2);
+    const biolabBackingMat = new THREE.MeshBasicMaterial({ color: 0x040b09 });
+    this.biolabBackingMesh = new THREE.Mesh(biolabBackingGeo, biolabBackingMat);
+    this.biolabBackingMesh.position.y = -0.06;
+    this.biolabGroup.add(this.biolabBackingMesh);
+    this.geometriesToDispose.push(biolabBackingGeo);
+    this.materialsToDispose.push(biolabBackingMat);
+
+    this.buildBiolabBays(biolabWallTex, hazardTex, glowDiscTex);
+    this.scene.add(this.biolabGroup);
 
     this.setStage('highway');
   }
@@ -1321,11 +1763,461 @@ export class Environment3D implements ActionLightAllocator {
     bay.propSouthDebris.rotation.y = (hash2(bayIndex, 577) - 0.5) * 0.16;
   }
 
+  private buildSubwayBays(wallTex: THREE.CanvasTexture, glowDiscTex: THREE.CanvasTexture): void {
+    const northWallGeo = new THREE.BoxGeometry(SUBWAY_BAY_LENGTH, 3.35, 0.8);
+    const southWallGeo = new THREE.BoxGeometry(SUBWAY_BAY_LENGTH, 1.0, 0.8);
+    const capGeo = new THREE.BoxGeometry(SUBWAY_BAY_LENGTH + 0.04, 0.16, 0.94);
+    const ribNorthGeo = new THREE.BoxGeometry(0.84, 3.5, 0.72);
+    const ribSouthGeo = new THREE.BoxGeometry(0.84, 1.22, 0.68);
+    const beamLipGeo = new THREE.BoxGeometry(SUBWAY_BAY_LENGTH, 0.24, 0.55);
+
+    const stripHousingGeo = new THREE.BoxGeometry(2.6, 0.16, 0.2);
+    const stripTubeGeo = new THREE.BoxGeometry(2.35, 0.08, 0.12);
+    const stripWashGeo = new THREE.PlaneGeometry(6.4, 5.2);
+    const southStripGeo = new THREE.BoxGeometry(1.5, 0.08, 0.1);
+
+    // Abandoned rusted subway car shell parked in north recessed alcove bays
+    const carBodyGeo = new THREE.BoxGeometry(6.4, 2.35, 2.25);
+    const carRoofGeo = new THREE.BoxGeometry(6.5, 0.24, 2.1);
+    const carStripeGeo = new THREE.BoxGeometry(6.44, 0.28, 2.29);
+    const carWindowGeo = new THREE.BoxGeometry(0.88, 0.62, 0.08);
+    const carWheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.26, 8);
+    carWheelGeo.rotateX(Math.PI / 2);
+
+    const wallMat = new THREE.MeshStandardMaterial({
+      map: wallTex,
+      roughness: 0.88,
+      metalness: 0.1,
+    });
+    const southWallMat = new THREE.MeshStandardMaterial({
+      color: 0x1e2833,
+      roughness: 0.92,
+      metalness: 0.08,
+    });
+    const capMat = new THREE.MeshStandardMaterial({
+      color: 0x0d131a,
+      roughness: 0.85,
+      metalness: 0.32,
+    });
+    const ribMat = new THREE.MeshStandardMaterial({
+      color: 0x2d3a47,
+      roughness: 0.86,
+      metalness: 0.2,
+    });
+    const carRustMat = new THREE.MeshStandardMaterial({
+      color: 0x4b3b34,
+      roughness: 0.88,
+      metalness: 0.42,
+    });
+    const carRoofMat = new THREE.MeshStandardMaterial({
+      color: 0x2c353d,
+      roughness: 0.78,
+      metalness: 0.52,
+    });
+    const carStripeMat = new THREE.MeshStandardMaterial({
+      color: 0x0e7490,
+      roughness: 0.65,
+      metalness: 0.2,
+    });
+    const darkMetalMat = new THREE.MeshStandardMaterial({
+      color: 0x141a22,
+      roughness: 0.6,
+      metalness: 0.7,
+    });
+
+    this.geometriesToDispose.push(
+      northWallGeo,
+      southWallGeo,
+      capGeo,
+      ribNorthGeo,
+      ribSouthGeo,
+      beamLipGeo,
+      stripHousingGeo,
+      stripTubeGeo,
+      stripWashGeo,
+      southStripGeo,
+      carBodyGeo,
+      carRoofGeo,
+      carStripeGeo,
+      carWindowGeo,
+      carWheelGeo
+    );
+    this.materialsToDispose.push(
+      wallMat,
+      southWallMat,
+      capMat,
+      ribMat,
+      carRustMat,
+      carRoofMat,
+      carStripeMat,
+      darkMetalMat
+    );
+
+    const northFaceZ = -SUBWAY_WALL_Z;
+    const southFaceZ = SUBWAY_WALL_Z;
+
+    for (let i = 0; i < SUBWAY_BAY_COUNT; i++) {
+      const group = new THREE.Group();
+
+      // North tunnel wall (moves back behind alcove when abandoned car shell is active)
+      const solidNorthWall = new THREE.Mesh(northWallGeo, wallMat);
+      solidNorthWall.position.set(0, 1.675, northFaceZ - 0.4);
+      solidNorthWall.castShadow = true;
+      solidNorthWall.receiveShadow = true;
+      group.add(solidNorthWall);
+
+      const alcoveBackWall = new THREE.Mesh(northWallGeo, southWallMat);
+      alcoveBackWall.position.set(0, 1.675, northFaceZ - 3.6);
+      alcoveBackWall.receiveShadow = true;
+      group.add(alcoveBackWall);
+
+      const nCap = new THREE.Mesh(capGeo, capMat);
+      nCap.position.set(0, 3.38, northFaceZ - 0.4);
+      group.add(nCap);
+
+      const nBeam = new THREE.Mesh(beamLipGeo, ribMat);
+      nBeam.position.set(0, 3.22, northFaceZ + 0.14);
+      group.add(nBeam);
+
+      const nRib = new THREE.Mesh(ribNorthGeo, ribMat);
+      nRib.position.set(-SUBWAY_BAY_LENGTH * 0.5, 1.75, northFaceZ - 0.08);
+      nRib.castShadow = true;
+      nRib.receiveShadow = true;
+      group.add(nRib);
+
+      // South cutaway tunnel parapet (low profile so players at +11.8m are never hidden!)
+      const sWall = new THREE.Mesh(southWallGeo, southWallMat);
+      sWall.position.set(0, 0.5, southFaceZ + 0.4);
+      sWall.castShadow = true;
+      sWall.receiveShadow = true;
+      group.add(sWall);
+
+      const sCap = new THREE.Mesh(capGeo, capMat);
+      sCap.position.set(0, 1.04, southFaceZ + 0.4);
+      group.add(sCap);
+
+      const sRib = new THREE.Mesh(ribSouthGeo, ribMat);
+      sRib.position.set(-SUBWAY_BAY_LENGTH * 0.5, 0.61, southFaceZ + 0.12);
+      sRib.castShadow = true;
+      sRib.receiveShadow = true;
+      group.add(sRib);
+
+      // Cold cyan/ice-blue fluorescent tunnel strip lights
+      const stripMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9 });
+      const southStripMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+      const stripGlowMat = new THREE.MeshBasicMaterial({
+        map: glowDiscTex,
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.3,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const carWindowMat = new THREE.MeshBasicMaterial({ color: 0x1c2530 });
+      this.materialsToDispose.push(stripMat, southStripMat, stripGlowMat, carWindowMat);
+
+      const sHousing = new THREE.Mesh(stripHousingGeo, darkMetalMat);
+      sHousing.position.set(0, 2.74, northFaceZ + 0.16);
+      group.add(sHousing);
+
+      const sTube = new THREE.Mesh(stripTubeGeo, stripMat);
+      sTube.position.set(0, 2.72, northFaceZ + 0.25);
+      group.add(sTube);
+
+      const sWash = new THREE.Mesh(stripWashGeo, stripGlowMat);
+      sWash.rotation.x = -Math.PI / 2;
+      sWash.position.set(0, 0.018, northFaceZ + 2.6);
+      group.add(sWash);
+
+      const southBar = new THREE.Mesh(southStripGeo, southStripMat);
+      southBar.position.set(0, 0.86, southFaceZ - 0.02);
+      group.add(southBar);
+
+      // Rusted abandoned subway car shell sitting outside playable corridor inside north siding alcove
+      const carGroup = new THREE.Group();
+      const body = new THREE.Mesh(carBodyGeo, carRustMat);
+      body.position.y = 1.48;
+      body.castShadow = true;
+      body.receiveShadow = true;
+      carGroup.add(body);
+      const roof = new THREE.Mesh(carRoofGeo, carRoofMat);
+      roof.position.y = 2.72;
+      carGroup.add(roof);
+      const stripe = new THREE.Mesh(carStripeGeo, carStripeMat);
+      stripe.position.y = 1.1;
+      carGroup.add(stripe);
+      for (const wx of [-2.1, -0.7, 0.7, 2.1]) {
+        const win = new THREE.Mesh(carWindowGeo, carWindowMat);
+        win.position.set(wx, 1.78, 1.14);
+        carGroup.add(win);
+      }
+      for (const wx of [-2.0, -1.1, 1.1, 2.0]) {
+        const wheel = new THREE.Mesh(carWheelGeo, darkMetalMat);
+        wheel.position.set(wx, 0.32, 0.96);
+        carGroup.add(wheel);
+      }
+      carGroup.position.set(0, 0, northFaceZ - 1.75);
+      group.add(carGroup);
+
+      this.subwayGroup.add(group);
+      this.subwayBays.push({
+        group,
+        bayIndex: Number.NaN,
+        solidNorthWall,
+        alcoveBackWall,
+        carGroup,
+        carWindowMat,
+        stripMat,
+        stripGlowMat,
+        southStripMat,
+      });
+    }
+  }
+
+  private configureSubwayBay(bay: SubwayBay, bayIndex: number): void {
+    bay.bayIndex = bayIndex;
+    bay.group.position.set(bayIndex * SUBWAY_BAY_LENGTH, 0, 0);
+
+    const hasCar = hash2(bayIndex, 1301) > 0.56;
+    bay.carGroup.visible = hasCar;
+    bay.solidNorthWall.visible = !hasCar;
+    bay.alcoveBackWall.visible = hasCar;
+    if (hasCar) {
+      bay.carGroup.rotation.z = (hash2(bayIndex, 1307) - 0.5) * 0.04;
+      const litCar = hash2(bayIndex, 1319) > 0.65;
+      bay.carWindowMat.color.setHex(litCar ? 0x6b4f2a : 0x111923);
+    }
+  }
+
+  private buildBiolabBays(
+    wallTex: THREE.CanvasTexture,
+    hazardTex: THREE.CanvasTexture,
+    glowDiscTex: THREE.CanvasTexture
+  ): void {
+    const northWallGeo = new THREE.BoxGeometry(BIOLAB_BAY_LENGTH, 3.45, 0.82);
+    const southWallGeo = new THREE.BoxGeometry(BIOLAB_BAY_LENGTH, 1.05, 0.82);
+    const capGeo = new THREE.BoxGeometry(BIOLAB_BAY_LENGTH + 0.04, 0.16, 0.98);
+    const pillarNorthGeo = new THREE.BoxGeometry(0.82, 3.6, 0.72);
+    const pillarSouthGeo = new THREE.BoxGeometry(0.82, 1.24, 0.68);
+    const floorStripGeo = new THREE.PlaneGeometry(BIOLAB_BAY_LENGTH, 0.68);
+    floorStripGeo.rotateX(-Math.PI / 2);
+
+    const coolantPipeGeo = new THREE.CylinderGeometry(0.14, 0.14, BIOLAB_BAY_LENGTH, 8);
+    coolantPipeGeo.rotateZ(Math.PI / 2);
+
+    // Cylindrical glass bio-vat nestled cleanly outside playable [-16.8, +16.8] corridor
+    const vatBaseGeo = new THREE.CylinderGeometry(0.56, 0.62, 0.42, 14);
+    const vatCapGeo = new THREE.CylinderGeometry(0.6, 0.56, 0.34, 14);
+    const vatGlassGeo = new THREE.CylinderGeometry(0.5, 0.5, 2.15, 16);
+    const vatCoreGeo = new THREE.CylinderGeometry(0.32, 0.32, 1.92, 12);
+    const vatWashGeo = new THREE.PlaneGeometry(6.2, 5.2);
+
+    const beaconBaseGeo = new THREE.CylinderGeometry(0.18, 0.22, 0.18, 10);
+    const beaconDomeGeo = new THREE.SphereGeometry(0.16, 10, 8);
+    const southBeaconBarGeo = new THREE.BoxGeometry(1.1, 0.09, 0.12);
+
+    const wallMat = new THREE.MeshStandardMaterial({
+      map: wallTex,
+      roughness: 0.74,
+      metalness: 0.34,
+    });
+    const southWallMat = new THREE.MeshStandardMaterial({
+      color: 0x1b2725,
+      roughness: 0.78,
+      metalness: 0.32,
+    });
+    const capMat = new THREE.MeshStandardMaterial({
+      color: 0x0d1514,
+      roughness: 0.72,
+      metalness: 0.48,
+    });
+    const pillarMat = new THREE.MeshStandardMaterial({
+      color: 0x2c3b38,
+      roughness: 0.68,
+      metalness: 0.45,
+    });
+    const pipeMat = new THREE.MeshStandardMaterial({
+      color: 0x166534,
+      emissive: 0x14532d,
+      emissiveIntensity: 0.42,
+      roughness: 0.42,
+      metalness: 0.6,
+    });
+    const hazardMat = new THREE.MeshStandardMaterial({
+      map: hazardTex,
+      roughness: 0.85,
+      metalness: 0.1,
+    });
+    const vatGlassMat = new THREE.MeshStandardMaterial({
+      color: 0x86efac,
+      transparent: true,
+      opacity: 0.26,
+      roughness: 0.18,
+      metalness: 0.15,
+      depthWrite: false,
+    });
+
+    this.geometriesToDispose.push(
+      northWallGeo,
+      southWallGeo,
+      capGeo,
+      pillarNorthGeo,
+      pillarSouthGeo,
+      floorStripGeo,
+      coolantPipeGeo,
+      vatBaseGeo,
+      vatCapGeo,
+      vatGlassGeo,
+      vatCoreGeo,
+      vatWashGeo,
+      beaconBaseGeo,
+      beaconDomeGeo,
+      southBeaconBarGeo
+    );
+    this.materialsToDispose.push(
+      wallMat,
+      southWallMat,
+      capMat,
+      pillarMat,
+      pipeMat,
+      hazardMat,
+      vatGlassMat
+    );
+
+    const northFaceZ = -BIOLAB_WALL_Z;
+    const southFaceZ = BIOLAB_WALL_Z;
+
+    for (let i = 0; i < BIOLAB_BAY_COUNT; i++) {
+      const group = new THREE.Group();
+
+      // North containment bulkhead wall
+      const nWall = new THREE.Mesh(northWallGeo, wallMat);
+      nWall.position.set(0, 1.725, northFaceZ - 0.41);
+      nWall.castShadow = true;
+      nWall.receiveShadow = true;
+      group.add(nWall);
+
+      const nCap = new THREE.Mesh(capGeo, capMat);
+      nCap.position.set(0, 3.48, northFaceZ - 0.41);
+      group.add(nCap);
+
+      const nPillar = new THREE.Mesh(pillarNorthGeo, pillarMat);
+      nPillar.position.set(-BIOLAB_BAY_LENGTH * 0.5, 1.8, northFaceZ - 0.08);
+      nPillar.castShadow = true;
+      nPillar.receiveShadow = true;
+      group.add(nPillar);
+
+      const nPipe = new THREE.Mesh(coolantPipeGeo, pipeMat);
+      nPipe.position.set(0, 3.05, northFaceZ + 0.18);
+      group.add(nPipe);
+
+      // South cutaway containment parapet (low so players hugging +16.8m stay visible!)
+      const sWall = new THREE.Mesh(southWallGeo, southWallMat);
+      sWall.position.set(0, 0.525, southFaceZ + 0.41);
+      sWall.castShadow = true;
+      sWall.receiveShadow = true;
+      group.add(sWall);
+
+      const sCap = new THREE.Mesh(capGeo, capMat);
+      sCap.position.set(0, 1.09, southFaceZ + 0.41);
+      group.add(sCap);
+
+      const sPillar = new THREE.Mesh(pillarSouthGeo, pillarMat);
+      sPillar.position.set(-BIOLAB_BAY_LENGTH * 0.5, 0.62, southFaceZ + 0.12);
+      sPillar.castShadow = true;
+      sPillar.receiveShadow = true;
+      group.add(sPillar);
+
+      // Perimeter hazard warning floor strips right outside playable [-16.8, +16.8]
+      const nStrip = new THREE.Mesh(floorStripGeo, hazardMat);
+      nStrip.position.set(0, 0.012, -(BIOLAB_CORRIDOR_HALF_Z + 0.4));
+      nStrip.receiveShadow = true;
+      group.add(nStrip);
+
+      const sStrip = new THREE.Mesh(floorStripGeo, hazardMat);
+      sStrip.position.set(0, 0.012, BIOLAB_CORRIDOR_HALF_Z + 0.4);
+      sStrip.receiveShadow = true;
+      group.add(sStrip);
+
+      // Per-bay pulsing emissive materials for bio-vat & crimson lockdown beacon
+      const vatCoreMat = new THREE.MeshBasicMaterial({ color: 0x4ade80 });
+      const vatGlowMat = new THREE.MeshBasicMaterial({
+        map: glowDiscTex,
+        color: 0x22c55e,
+        transparent: true,
+        opacity: 0.34,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const beaconMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+      const beaconSouthMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+      this.materialsToDispose.push(vatCoreMat, vatGlowMat, beaconMat, beaconSouthMat);
+
+      // Glowing glass cylindrical bio-vat centered at z = -17.35 (strictly clear of -16.8 playable edge!)
+      const vatGroup = new THREE.Group();
+      const vBase = new THREE.Mesh(vatBaseGeo, capMat);
+      vBase.position.y = 0.21;
+      vBase.castShadow = true;
+      vatGroup.add(vBase);
+
+      const vCore = new THREE.Mesh(vatCoreGeo, vatCoreMat);
+      vCore.position.y = 1.42;
+      vatGroup.add(vCore);
+
+      const vGlass = new THREE.Mesh(vatGlassGeo, vatGlassMat);
+      vGlass.position.y = 1.42;
+      vatGroup.add(vGlass);
+
+      const vCap = new THREE.Mesh(vatCapGeo, capMat);
+      vCap.position.y = 2.62;
+      vatGroup.add(vCap);
+
+      const vWash = new THREE.Mesh(vatWashGeo, vatGlowMat);
+      vWash.rotation.x = -Math.PI / 2;
+      vWash.position.set(0, 0.018, 2.2);
+      vatGroup.add(vWash);
+
+      vatGroup.position.set(0, 0, northFaceZ + 0.14);
+      group.add(vatGroup);
+
+      // Pulsing crimson lockdown emergency beacon atop north pillar + low south indicator bar
+      const bBase = new THREE.Mesh(beaconBaseGeo, capMat);
+      bBase.position.set(-BIOLAB_BAY_LENGTH * 0.5, 3.68, northFaceZ + 0.06);
+      group.add(bBase);
+      const bDome = new THREE.Mesh(beaconDomeGeo, beaconMat);
+      bDome.position.set(-BIOLAB_BAY_LENGTH * 0.5, 3.82, northFaceZ + 0.06);
+      group.add(bDome);
+
+      const southBar = new THREE.Mesh(southBeaconBarGeo, beaconSouthMat);
+      southBar.position.set(0, 0.88, southFaceZ - 0.02);
+      group.add(southBar);
+
+      this.biolabGroup.add(group);
+      this.biolabBays.push({
+        group,
+        bayIndex: Number.NaN,
+        vatCoreMat,
+        vatGlowMat,
+        beaconMat,
+        beaconSouthMat,
+        vatGroup,
+      });
+    }
+  }
+
+  private configureBiolabBay(bay: BiolabBay, bayIndex: number): void {
+    bay.bayIndex = bayIndex;
+    bay.group.position.set(bayIndex * BIOLAB_BAY_LENGTH, 0, 0);
+    bay.vatGroup.visible = hash2(bayIndex, 1409) > 0.22;
+    bay.vatGroup.position.x = (hash2(bayIndex, 1423) - 0.5) * 2.4;
+  }
+
   public setStage(stageId: StageId): void {
     this.currentStage = stageId;
-    const isHighway = stageId === 'highway';
-    this.highwayGroup.visible = isHighway;
-    this.hospitalGroup.visible = !isHighway;
+    this.highwayGroup.visible = stageId === 'highway';
+    this.hospitalGroup.visible = stageId === 'hospital';
+    this.subwayGroup.visible = stageId === 'subway';
+    this.biolabGroup.visible = stageId === 'biolab';
 
     const cfg = STAGE_FOG_CONFIG[stageId];
     this.fog.color.setHex(cfg.color);
@@ -1342,9 +2234,17 @@ export class Environment3D implements ActionLightAllocator {
     this.moonLight.color.setHex(cfg.moonColor);
     this.moonLight.intensity = cfg.moonIntensity;
 
-    if (isHighway) {
+    if (stageId !== 'hospital') {
       this.hospitalStrobeRed.intensity = 0;
       this.hospitalStrobeGreen.intensity = 0;
+    }
+    if (stageId !== 'subway') {
+      this.subwayCyanLightA.intensity = 0;
+      this.subwayCyanLightB.intensity = 0;
+    }
+    if (stageId !== 'biolab') {
+      this.biolabGreenLight.intensity = 0;
+      this.biolabRedLight.intensity = 0;
     }
   }
 
@@ -1411,8 +2311,12 @@ export class Environment3D implements ActionLightAllocator {
 
     if (stageId === 'highway') {
       this.updateHighway(camWorldX, camWorldZ, t);
-    } else {
+    } else if (stageId === 'hospital') {
       this.updateHospital(camWorldX, t);
+    } else if (stageId === 'subway') {
+      this.updateSubway(camWorldX, t);
+    } else {
+      this.updateBiolab(camWorldX, t);
     }
   }
 
@@ -1511,6 +2415,102 @@ export class Environment3D implements ActionLightAllocator {
     this.hospitalStrobeGreen.intensity = greenPulse * 4.4;
   }
 
+  private updateSubway(camWorldX: number, t: number): void {
+    const centerBay = Math.round(camWorldX / SUBWAY_BAY_LENGTH);
+    const snapX = centerBay * SUBWAY_BAY_LENGTH;
+
+    this.subwayFloorMesh.position.x = snapX;
+    this.subwayBackingMesh.position.x = camWorldX;
+
+    const half = Math.floor(SUBWAY_BAY_COUNT / 2);
+    let nearestAX = snapX;
+    let nearestBX = snapX + SUBWAY_BAY_LENGTH;
+    let pulseA = 0.7;
+    let pulseB = 0.7;
+
+    for (let i = 0; i < SUBWAY_BAY_COUNT; i++) {
+      const bay = this.subwayBays[i];
+      const targetBay = centerBay - half + i;
+      if (bay.bayIndex !== targetBay) {
+        this.configureSubwayBay(bay, targetBay);
+      }
+
+      // Cold fluorescent flicker (mostly steady cool cyan with occasional ballast buzz)
+      const seed = hash2(targetBay, 1361);
+      let flicker = 0.88 + 0.08 * Math.sin(t * 3.1 + targetBay);
+      if (seed > 0.64) {
+        const w = Math.sin(t * (11 + seed * 14) + targetBay * 2.7) * Math.sin(t * 27 + seed * 9);
+        if (w > 0.68) flicker = 0.25;
+      }
+      flicker = Math.max(0.2, Math.min(1.0, flicker));
+
+      bay.stripMat.color.setRGB(0.42 * flicker, 0.9 * flicker, 1.0 * flicker);
+      bay.southStripMat.color.setRGB(0.22 * flicker, 0.74 * flicker, 0.96 * flicker);
+      bay.stripGlowMat.opacity = 0.16 + 0.22 * flicker;
+
+      if (targetBay === centerBay) {
+        nearestAX = targetBay * SUBWAY_BAY_LENGTH;
+        pulseA = flicker;
+      } else if (targetBay === centerBay + 1) {
+        nearestBX = targetBay * SUBWAY_BAY_LENGTH;
+        pulseB = flicker;
+      }
+    }
+
+    this.subwayCyanLightA.position.set(nearestAX, 2.6, -SUBWAY_WALL_Z + 1.8);
+    this.subwayCyanLightA.intensity = pulseA * 5.4;
+
+    this.subwayCyanLightB.position.set(nearestBX, 2.6, -SUBWAY_WALL_Z + 1.8);
+    this.subwayCyanLightB.intensity = pulseB * 4.6;
+  }
+
+  private updateBiolab(camWorldX: number, t: number): void {
+    const centerBay = Math.round(camWorldX / BIOLAB_BAY_LENGTH);
+    const snapX = centerBay * BIOLAB_BAY_LENGTH;
+
+    this.biolabFloorMesh.position.x = snapX;
+    this.biolabBackingMesh.position.x = camWorldX;
+
+    const half = Math.floor(BIOLAB_BAY_COUNT / 2);
+    let greenX = snapX;
+    let redX = snapX + BIOLAB_BAY_LENGTH;
+    let greenPulse = 0.75;
+    let redPulse = 0.5;
+
+    for (let i = 0; i < BIOLAB_BAY_COUNT; i++) {
+      const bay = this.biolabBays[i];
+      const targetBay = centerBay - half + i;
+      if (bay.bayIndex !== targetBay) {
+        this.configureBiolabBay(bay, targetBay);
+      }
+
+      // Smooth breathing toxic-green bio-vat glow
+      const vPulse = 0.68 + 0.3 * Math.sin(t * 2.2 + targetBay * 0.95);
+      bay.vatCoreMat.color.setRGB(0.28 * vPulse, 0.96 * vPulse, 0.52 * vPulse);
+      bay.vatGlowMat.opacity = 0.18 + 0.24 * vPulse;
+
+      // Pulsing crimson containment lockdown beacon
+      const bWave = Math.sin(t * 3.8 + targetBay * 1.45);
+      const bPulse = bWave > 0.25 ? 1.0 : 0.2;
+      bay.beaconMat.color.setRGB(0.98 * bPulse, 0.2 * bPulse, 0.2 * bPulse);
+      bay.beaconSouthMat.color.setRGB(0.88 * bPulse, 0.18 * bPulse, 0.18 * bPulse);
+
+      if (targetBay === centerBay) {
+        greenX = targetBay * BIOLAB_BAY_LENGTH;
+        greenPulse = vPulse;
+      } else if (targetBay === centerBay + 1) {
+        redX = targetBay * BIOLAB_BAY_LENGTH;
+        redPulse = bPulse;
+      }
+    }
+
+    this.biolabGreenLight.position.set(greenX, 2.1, -BIOLAB_WALL_Z + 1.9);
+    this.biolabGreenLight.intensity = greenPulse * 6.0;
+
+    this.biolabRedLight.position.set(redX, 3.3, -BIOLAB_WALL_Z + 1.8);
+    this.biolabRedLight.intensity = redPulse * 5.0;
+  }
+
   public dispose(): void {
     this.scene.remove(this.moonLight);
     this.scene.remove(this.moonLight.target);
@@ -1518,11 +2518,17 @@ export class Environment3D implements ActionLightAllocator {
     this.scene.remove(this.playerHaloLight);
     this.scene.remove(this.hospitalStrobeRed);
     this.scene.remove(this.hospitalStrobeGreen);
+    this.scene.remove(this.subwayCyanLightA);
+    this.scene.remove(this.subwayCyanLightB);
+    this.scene.remove(this.biolabGreenLight);
+    this.scene.remove(this.biolabRedLight);
     for (const pl of this.actionLights) {
       this.scene.remove(pl);
     }
     this.scene.remove(this.highwayGroup);
     this.scene.remove(this.hospitalGroup);
+    this.scene.remove(this.subwayGroup);
+    this.scene.remove(this.biolabGroup);
 
     for (const g of this.geometriesToDispose) g.dispose();
     for (const m of this.materialsToDispose) m.dispose();

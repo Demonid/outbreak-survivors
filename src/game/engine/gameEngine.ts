@@ -1,8 +1,9 @@
+import { evaluateAchievements, isWeaponUnlocked } from '../data/achievements';
 import { getCharacterById } from '../data/characters';
 import { getEnemyById } from '../data/enemies';
 import { getPassiveById, PASSIVE_IDS } from '../data/passives';
 import { getUpgradeById } from '../data/upgrades';
-import { getStageById, getStageScrapMultiplier, getXpForNextLevel } from '../data/waves';
+import { DIFFICULTIES, getStageById, getStageScrapMultiplier, getXpForNextLevel } from '../data/waves';
 import {
   BASE_WEAPON_IDS,
   getEvolutionForPassive,
@@ -10,11 +11,13 @@ import {
   getWeaponById,
 } from '../data/weapons';
 import type {
+  AchievementId,
   BarrelEntity,
   BaseWeaponId,
   CharacterId,
   ChestReward,
   DamageNumber,
+  DifficultyId,
   EnemyEntity,
   EngineCallbacks,
   FloorDecal,
@@ -38,7 +41,7 @@ import type {
   WeaponId,
   WeaponInstance,
 } from '../types';
-import { EnemySystem } from './enemySystem';
+import { EnemySystem, getStageCorridorHalfY } from './enemySystem';
 import { SpatialHash } from './spatialHash';
 import { WeaponSystem } from './weaponSystem';
 
@@ -47,8 +50,6 @@ const BASE_MAGNET_RADIUS = 88;
 const MAX_WEAPONS = 6;
 const MAX_PASSIVES = 6;
 const MAX_XP_GEMS = 240;
-const HOSPITAL_Y_MIN = -340;
-const HOSPITAL_Y_MAX = 340;
 
 const ALL_UPGRADE_IDS: UpgradeId[] = [
   'might',
@@ -61,6 +62,8 @@ const ALL_UPGRADE_IDS: UpgradeId[] = [
   'greed',
   'luck',
   'moveSpeed',
+  'revive',
+  'amount',
 ];
 
 function createEmptyPlayer(characterId: CharacterId): PlayerEntity {
@@ -94,11 +97,13 @@ function createEmptyPlayer(characterId: CharacterId): PlayerEntity {
       growth: 1,
       greed: 1,
       luck: 0,
+      revives: 0,
     },
     weapons: [],
     passives: [],
     characterId,
     rerollsLeft: 2,
+    revivesLeft: 0,
   };
 }
 
@@ -106,6 +111,7 @@ export class GameEngine {
   private callbacks: EngineCallbacks;
   private phase: GamePhase = 'menu';
   private stageId: StageId = 'highway';
+  private difficultyId: DifficultyId = 'normal';
   private characterId: CharacterId = 'elena';
   private lastSave: SaveData | null = null;
 
@@ -114,6 +120,12 @@ export class GameEngine {
   private targetDurationSec = 900;
   private kills = 0;
   private scrapEarned = 0;
+  private bossesKilled = 0;
+  private chestsOpened = 0;
+  private evolutionsCount = 0;
+  private maxWeaponLevel = 1;
+  private emittedAchievements = new Set<AchievementId>();
+  private achievementCheckTimer = 1.5;
   private muted = false;
   private pendingLevelUps = 0;
   private currentLevelUpOptions: LevelUpOption[] = [];
@@ -171,7 +183,12 @@ export class GameEngine {
         get: () => ({
           phase: this.phase,
           stageId: this.stageId,
+          difficultyId: this.difficultyId,
           characterId: this.characterId,
+          revivesLeft: this.player.revivesLeft,
+          bossesKilled: this.bossesKilled,
+          chestsOpened: this.chestsOpened,
+          evolutionsCount: this.evolutionsCount,
           elapsedSec: Math.round(this.elapsedSec * 100) / 100,
           level: this.player.level,
           xp: Math.round(this.player.xp),
@@ -222,9 +239,15 @@ export class GameEngine {
     return this.phase;
   }
 
-  startRun(charId: CharacterId, stageId: StageId, saveData: SaveData): void {
+  startRun(
+    charId: CharacterId,
+    stageId: StageId,
+    saveData: SaveData,
+    difficultyId: DifficultyId = 'normal'
+  ): void {
     this.characterId = charId;
     this.stageId = stageId;
+    this.difficultyId = difficultyId;
     this.lastSave = saveData;
     this.muted = saveData.muted;
 
@@ -236,6 +259,12 @@ export class GameEngine {
     this.targetDurationSec = stage.targetDurationSec;
     this.kills = 0;
     this.scrapEarned = 0;
+    this.bossesKilled = 0;
+    this.chestsOpened = 0;
+    this.evolutionsCount = 0;
+    this.maxWeaponLevel = 1;
+    this.emittedAchievements = new Set<AchievementId>(saveData.unlockedAchievements ?? []);
+    this.achievementCheckTimer = 1.5;
     this.pendingLevelUps = 0;
     this.currentLevelUpOptions = [];
     this.regenAccum = 0;
@@ -276,9 +305,12 @@ export class GameEngine {
     });
 
     this.recomputeStats(true);
+    this.player.revivesLeft = Math.max(0, Math.floor(this.player.stats.revives));
 
     this.cameraX = 0;
     this.cameraY = 0;
+
+    const halfY = getStageCorridorHalfY(stageId);
 
     // Seed a couple of early barrels/crates near spawn for immediate visual interest
     for (let i = 0; i < 3; i++) {
@@ -286,8 +318,8 @@ export class GameEngine {
       const dist = 210 + Math.random() * 80;
       const bx = Math.cos(a) * dist;
       const by =
-        stageId === 'hospital'
-          ? Math.max(HOSPITAL_Y_MIN + 40, Math.min(HOSPITAL_Y_MAX - 40, Math.sin(a) * dist))
+        halfY !== null
+          ? Math.max(-halfY + 40, Math.min(halfY - 40, Math.sin(a) * dist))
           : Math.sin(a) * dist;
       this.barrels.push({
         uid: this.nextUid(),
@@ -301,15 +333,17 @@ export class GameEngine {
     }
 
     // Immediate opening wave so action begins right away
+    const diff = DIFFICULTIES[difficultyId] ?? DIFFICULTIES.normal;
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + 0.4;
       const dist = 360 + Math.random() * 90;
       const ex = Math.cos(a) * dist;
       const ey =
-        stageId === 'hospital'
-          ? Math.max(HOSPITAL_Y_MIN + 32, Math.min(HOSPITAL_Y_MAX - 32, Math.sin(a) * dist))
+        halfY !== null
+          ? Math.max(-halfY + 32, Math.min(halfY - 32, Math.sin(a) * dist))
           : Math.sin(a) * dist;
       const def = getEnemyById('walker');
+      const scaledHp = Math.round(def.hp * diff.enemyHpMult);
       this.enemies.push({
         uid: this.nextUid(),
         type: 'walker',
@@ -318,10 +352,10 @@ export class GameEngine {
         vx: 0,
         vy: 0,
         radius: def.radius,
-        hp: def.hp,
-        maxHp: def.hp,
-        speed: def.speed,
-        damage: def.damage,
+        hp: scaledHp,
+        maxHp: scaledHp,
+        speed: def.speed * diff.enemySpeedMult,
+        damage: Math.max(1, Math.round(def.damage * diff.enemyDamageMult)),
         xpValue: def.xpValue,
         knockbackResist: def.knockbackResist,
         isBoss: false,
@@ -341,7 +375,7 @@ export class GameEngine {
     this.gamepadMoveX = 0;
     this.gamepadMoveY = 0;
     if (!this.lastSave) return;
-    this.startRun(this.characterId, this.stageId, this.lastSave);
+    this.startRun(this.characterId, this.stageId, this.lastSave, this.difficultyId);
   }
 
   exitToMenu(): void {
@@ -410,6 +444,7 @@ export class GameEngine {
     if (delta.growth) stats.growth += delta.growth * mult;
     if (delta.greed) stats.greed += delta.greed * mult;
     if (delta.luck) stats.luck += delta.luck * mult;
+    if (delta.revives) stats.revives += delta.revives * mult;
   }
 
   private recomputeStats(fillHp = false): void {
@@ -433,6 +468,7 @@ export class GameEngine {
       growth: 1 + (charDef.stats.growth ?? 0),
       greed: 1 + (charDef.stats.greed ?? 0),
       luck: charDef.stats.luck ?? 0,
+      revives: charDef.stats.revives ?? 0,
     };
 
     // Elena's signature passive perk: +10% Might every 10 levels
@@ -519,6 +555,7 @@ export class GameEngine {
     // 3. Enemy spawning, spatial hash rebuild, AI & separation, enemy projectiles
     this.enemySystem.update(dt, {
       stageId: this.stageId,
+      difficultyId: this.difficultyId,
       elapsedSec: this.elapsedSec,
       player: this.player,
       enemies: this.enemies,
@@ -575,6 +612,35 @@ export class GameEngine {
       this.hudThrottleTimer = 0.066;
       this.callbacks.onHudUpdate(this.getHudState());
     }
+
+    // 9. Periodic live achievement unlock check (~0.66 Hz)
+    this.achievementCheckTimer -= dt;
+    if (this.achievementCheckTimer <= 0) {
+      this.achievementCheckTimer = 1.5;
+      this.checkLiveAchievements();
+    }
+  }
+
+  private checkLiveAchievements(): void {
+    if (!this.lastSave || !this.callbacks.onAchievementUnlocked) return;
+    const simulated: SaveData = {
+      ...this.lastSave,
+      unlockedAchievements: Array.from(this.emittedAchievements),
+      totalKills: this.lastSave.totalKills + this.kills,
+      totalChestsOpened: this.lastSave.totalChestsOpened + this.chestsOpened,
+      bossesKilled: this.lastSave.bossesKilled + this.bossesKilled,
+      maxLevelReached: Math.max(this.lastSave.maxLevelReached, this.player.level),
+      maxWeaponLevelReached: Math.max(this.lastSave.maxWeaponLevelReached, this.maxWeaponLevel),
+      evolutionsCount: this.lastSave.evolutionsCount + this.evolutionsCount,
+      totalScrapEarned: this.lastSave.totalScrapEarned + this.scrapEarned,
+      maxSurvivalSec: Math.max(this.lastSave.maxSurvivalSec, this.elapsedSec),
+    };
+    const { newlyUnlocked } = evaluateAchievements(simulated);
+    for (const notice of newlyUnlocked) {
+      if (this.emittedAchievements.has(notice.id)) continue;
+      this.emittedAchievements.add(notice.id);
+      this.callbacks.onAchievementUnlocked(notice);
+    }
   }
 
   private updatePlayerMovement(dt: number): void {
@@ -613,10 +679,11 @@ export class GameEngine {
     this.player.x += this.player.vx * dt;
     this.player.y += this.player.vy * dt;
 
-    if (this.stageId === 'hospital') {
+    const halfY = getStageCorridorHalfY(this.stageId);
+    if (halfY !== null) {
       this.player.y = Math.max(
-        HOSPITAL_Y_MIN + this.player.radius,
-        Math.min(HOSPITAL_Y_MAX - this.player.radius, this.player.y)
+        -halfY + this.player.radius,
+        Math.min(halfY - this.player.radius, this.player.y)
       );
     }
 
@@ -683,6 +750,46 @@ export class GameEngine {
     }
 
     if (this.player.stats.hp <= 0) {
+      if (this.player.revivesLeft > 0) {
+        this.player.revivesLeft -= 1;
+        this.player.stats.hp = Math.max(1, Math.round(this.player.stats.maxHp * 0.5));
+        this.player.invulnTimer = 2.5;
+        this.empFlash = 1.0;
+        this.triggerScreenShake(9.0, 0.35);
+        this.triggerWaveAlert('¡DESFIBRILADOR ACTIVADO!');
+        this.callbacks.onPlaySfx('emp');
+        const blastR = 230;
+        for (let i = 0; i < this.enemies.length; i++) {
+          const e = this.enemies[i];
+          if (e.dead) continue;
+          const dx = e.x - this.player.x;
+          const dy = e.y - this.player.y;
+          const dist = Math.hypot(dx, dy) || 1;
+          if (dist <= blastR) {
+            const kb = (1 - Math.min(0.85, e.knockbackResist)) * 420;
+            e.vx += (dx / dist) * kb;
+            e.vy += (dy / dist) * kb;
+            if (!e.isBoss) {
+              e.hp -= 60;
+              e.hitFlash = 0.2;
+              if (e.hp <= 0) this.killEnemy(e, false);
+            }
+          }
+        }
+        if (this.damageNumbers.length < 140) {
+          this.damageNumbers.push({
+            x: this.player.x,
+            y: this.player.y - 36,
+            vy: -48,
+            text: `+${Math.round(this.player.stats.hp)}`,
+            color: '#38bdf8',
+            life: 0.9,
+            maxLife: 0.9,
+            scale: 1.35,
+          });
+        }
+        return;
+      }
       this.finishRun(false);
     }
   };
@@ -728,6 +835,7 @@ export class GameEngine {
     if (enemy.dead) return;
     enemy.dead = true;
     this.kills += 1;
+    if (enemy.isBoss) this.bossesKilled += 1;
 
     // Blood decal
     this.decals.push({
@@ -767,6 +875,7 @@ export class GameEngine {
     if (allowExplosion && enemy.type === 'bloater') {
       this.enemySystem.triggerBloaterExplosion(enemy, {
         stageId: this.stageId,
+        difficultyId: this.difficultyId,
         elapsedSec: this.elapsedSec,
         player: this.player,
         enemies: this.enemies,
@@ -980,7 +1089,8 @@ export class GameEngine {
         break;
       }
       case 'scrap': {
-        const mult = this.player.stats.greed * getStageScrapMultiplier(this.stageId);
+        const diffMult = (DIFFICULTIES[this.difficultyId] ?? DIFFICULTIES.normal).scrapMult;
+        const mult = this.player.stats.greed * getStageScrapMultiplier(this.stageId) * diffMult;
         const amount = Math.max(1, Math.round(p.value * mult));
         this.scrapEarned += amount;
         this.callbacks.onPlaySfx('pickupScrap');
@@ -1108,10 +1218,11 @@ export class GameEngine {
       });
     }
 
-    // 2. New base weapons (if weapon slots available)
+    // 2. New base weapons (if weapon slots available & unlocked)
     if (this.player.weapons.length < MAX_WEAPONS) {
       for (const id of BASE_WEAPON_IDS) {
         if (ownedWeapons.has(id)) continue;
+        if (this.lastSave && !isWeaponUnlocked(id, this.lastSave)) continue;
         // Don't re-offer base weapon if player already owns its evolved version
         const recipe = getEvolutionForWeapon(id);
         if (recipe && ownedWeapons.has(recipe.evolvedWeapon)) continue;
@@ -1240,6 +1351,7 @@ export class GameEngine {
       if (existing) {
         const def = getWeaponById(wid);
         existing.level = Math.min(def.maxLevel, existing.level + 1);
+        this.maxWeaponLevel = Math.max(this.maxWeaponLevel, existing.level);
       } else if (this.player.weapons.length < MAX_WEAPONS) {
         this.player.weapons.push({
           id: wid,
@@ -1290,7 +1402,9 @@ export class GameEngine {
   // ─────────────────────────────────────────────
   private openChest(): void {
     this.keys.clear();
+    this.chestsOpened += 1;
     const rewards = this.rollChestRewards();
+    this.checkLiveAchievements();
     this.setPhase('chest');
     this.callbacks.onChestOpen(rewards);
     this.callbacks.onHudUpdate(this.getHudState());
@@ -1317,6 +1431,7 @@ export class GameEngine {
       w.evolved = true;
       w.cooldownTimer = 0.05;
       w.totalDamage = prevDamage;
+      this.evolutionsCount += 1;
 
       // Clean out any leftover temporary saws when evolving to shredder_ring
       if (recipe.evolvedWeapon === 'shredder_ring') {
@@ -1330,6 +1445,14 @@ export class GameEngine {
       if (recipe.evolvedWeapon === 'bio_plague') {
         for (let i = this.projectiles.length - 1; i >= 0; i--) {
           if (this.projectiles[i].weaponId === 'chlorine') {
+            this.projectiles.splice(i, 1);
+          }
+        }
+      }
+      // Clean out base turret drones when evolving to railgun_drone
+      if (recipe.evolvedWeapon === 'railgun_drone') {
+        for (let i = this.projectiles.length - 1; i >= 0; i--) {
+          if (this.projectiles[i].weaponId === 'turret') {
             this.projectiles.splice(i, 1);
           }
         }
@@ -1378,6 +1501,7 @@ export class GameEngine {
         const w = upgradeableWeapons[Math.floor(Math.random() * upgradeableWeapons.length)];
         const def = getWeaponById(w.id);
         w.level += 1;
+        this.maxWeaponLevel = Math.max(this.maxWeaponLevel, w.level);
         const lvDesc = def.levels[w.level - 1]?.levelDesc ?? def.description;
         rewards.push({
           kind: 'weapon_upgrade',
@@ -1405,10 +1529,12 @@ export class GameEngine {
     }
 
     // 3. Always include bonus scrap
+    const diffMult = (DIFFICULTIES[this.difficultyId] ?? DIFFICULTIES.normal).scrapMult;
     const bonusScrap = Math.round(
       (25 + upgradesGiven * 12 + (rewards.some((r) => r.isEvolution) ? 30 : 0)) *
         this.player.stats.greed *
-        getStageScrapMultiplier(this.stageId)
+        getStageScrapMultiplier(this.stageId) *
+        diffMult
     );
     this.scrapEarned += bonusScrap;
     rewards.push({
@@ -1464,14 +1590,20 @@ export class GameEngine {
     const summary: RunSummary = {
       victory,
       stageId: this.stageId,
+      difficultyId: this.difficultyId,
       characterId: this.characterId,
       elapsedSec: this.elapsedSec,
       level: this.player.level,
       kills: this.kills,
       scrapEarned: this.scrapEarned,
+      bossesKilled: this.bossesKilled,
+      chestsOpened: this.chestsOpened,
+      evolutionsCount: this.evolutionsCount,
+      maxWeaponLevel: this.maxWeaponLevel,
       weaponStats,
       newRecord: this.elapsedSec > prevBest,
       unlockedCharacters: [],
+      newlyUnlockedAchievements: [],
     };
     this.lastSummary = summary;
 

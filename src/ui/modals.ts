@@ -1,8 +1,10 @@
 import {
   BASE_WEAPON_IDS,
+  DIFFICULTIES,
   EVOLUTION_RECIPES,
   getPassiveById,
   getWeaponById,
+  STAGES,
 } from '../game/data';
 import type {
   ChestReward,
@@ -683,7 +685,24 @@ export class ModalsView {
       : summary.victory
         ? 'Derrotaste al Paciente Cero y escapaste de la zona.'
         : 'La horda superó tu posición.';
-    header.append(title, sub);
+
+    const metaPills = document.createElement('div');
+    metaPills.className = 'summary-meta-pills';
+    const diffDef = DIFFICULTIES[summary.difficultyId];
+    const stageDef = STAGES[summary.stageId];
+    const diffPill = document.createElement('span');
+    diffPill.className = summary.difficultyId === 'nightmare'
+      ? 'pill pill--weapon'
+      : summary.difficultyId === 'hard'
+        ? 'pill pill--bonus'
+        : 'pill pill--new';
+    diffPill.textContent = `${diffDef.name} (×${diffDef.scrapMult})`;
+    const stagePill = document.createElement('span');
+    stagePill.className = 'pill pill--lvl';
+    stagePill.textContent = stageDef.name;
+    metaPills.append(stagePill, diffPill);
+
+    header.append(title, sub, metaPills);
     panel.appendChild(header);
 
     const body = document.createElement('div');
@@ -715,6 +734,33 @@ export class ModalsView {
     }
 
     body.appendChild(statsGrid);
+
+    if (summary.newlyUnlockedAchievements?.length > 0) {
+      const achBox = document.createElement('div');
+      achBox.className = 'summary-ach-box';
+      const achLabel = document.createElement('h3');
+      achLabel.className = 'section-label';
+      achLabel.style.marginBottom = '8px';
+      achLabel.textContent = '🏆 Logros Desbloqueados';
+      const achList = document.createElement('div');
+      achList.className = 'summary-ach-list';
+      for (const a of summary.newlyUnlockedAchievements) {
+        const row = document.createElement('div');
+        row.className = 'summary-ach-item';
+        const t = document.createElement('span');
+        t.className = 'summary-ach-title';
+        t.textContent = `🏆 ${a.title}`;
+        const r = document.createElement('span');
+        r.className = 'summary-ach-reward';
+        r.textContent = a.scrapBonus > 0
+          ? `${a.rewardText} (+${a.scrapBonus})`
+          : a.rewardText;
+        row.append(t, r);
+        achList.appendChild(row);
+      }
+      achBox.append(achLabel, achList);
+      body.appendChild(achBox);
+    }
 
     // Weapon damage breakdown sorted desc
     const dmgLabel = document.createElement('h3');

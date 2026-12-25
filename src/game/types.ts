@@ -1,4 +1,6 @@
-export type StageId = 'highway' | 'hospital';
+export type StageId = 'highway' | 'hospital' | 'subway' | 'biolab';
+
+export type DifficultyId = 'normal' | 'hard' | 'nightmare';
 
 export type CharacterId = 'elena' | 'marcus' | 'lin' | 'rico';
 
@@ -10,7 +12,11 @@ export type BaseWeaponId =
   | 'saws'
   | 'chlorine'
   | 'tesla'
-  | 'shotgun';
+  | 'shotgun'
+  | 'flamethrower'
+  | 'boomerang'
+  | 'turret'
+  | 'grenade';
 
 export type EvolvedWeaponId =
   | 'bloodsaw'
@@ -20,7 +26,11 @@ export type EvolvedWeaponId =
   | 'shredder_ring'
   | 'bio_plague'
   | 'emp_storm'
-  | 'shrapnel_cannon';
+  | 'shrapnel_cannon'
+  | 'hellstorm_jet'
+  | 'vortex_glaive'
+  | 'railgun_drone'
+  | 'orbital_nuke';
 
 export type WeaponId = BaseWeaponId | EvolvedWeaponId;
 
@@ -35,7 +45,8 @@ export type PassiveId =
   | 'regen_serum'
   | 'magnet'
   | 'combat_boots'
-  | 'survival_guide';
+  | 'survival_guide'
+  | 'crit_scope';
 
 export type EnemyTypeId =
   | 'walker'
@@ -69,7 +80,23 @@ export type UpgradeId =
   | 'growth'
   | 'greed'
   | 'luck'
-  | 'moveSpeed';
+  | 'moveSpeed'
+  | 'revive'
+  | 'amount';
+
+export type AchievementId =
+  | 'first_blood'
+  | 'relentless'
+  | 'pyromaniac'
+  | 'subway_access'
+  | 'tenacious'
+  | 'boss_hunter'
+  | 'field_engineer'
+  | 'chaos_alchemist'
+  | 'near_death'
+  | 'scrap_hoarder'
+  | 'nightmare_mode'
+  | 'outbreak_veteran';
 
 export type GamePhase =
   | 'menu'
@@ -96,6 +123,7 @@ export interface PlayerStats {
   growth: number;
   greed: number;
   luck: number;
+  revives: number;
 }
 
 export interface WeaponInstance {
@@ -130,6 +158,7 @@ export interface PlayerEntity {
   passives: PassiveInstance[];
   characterId: CharacterId;
   rerollsLeft: number;
+  revivesLeft: number;
 }
 
 export interface EnemyEntity {
@@ -165,7 +194,13 @@ export type ProjectileKind =
   | 'aura_pulse'
   | 'lightning'
   | 'pellet'
-  | 'enemy_acid';
+  | 'enemy_acid'
+  | 'flame'
+  | 'boomerang'
+  | 'turret_drone'
+  | 'rail_beam'
+  | 'grenade'
+  | 'nuke_strike';
 
 export interface ProjectileEntity {
   uid: number;
@@ -311,14 +346,64 @@ export interface ChestReward {
   iconKey: string;
 }
 
+export interface AchievementReward {
+  kind: 'weapon' | 'upgrade' | 'stage' | 'difficulty' | 'scrap';
+  id?: string;
+  label: string;
+}
+
+export interface AchievementDef {
+  id: AchievementId;
+  title: string;
+  description: string;
+  target: number;
+  statKey:
+    | 'totalKills'
+    | 'maxSurvivalSec'
+    | 'maxLevelReached'
+    | 'bossesKilled'
+    | 'maxWeaponLevelReached'
+    | 'evolutionsCount'
+    | 'totalChestsOpened'
+    | 'totalScrapEarned'
+    | 'victories';
+  reward: AchievementReward;
+  scrapBonus: number;
+  icon: string;
+}
+
+export interface AchievementUnlockNotice {
+  id: AchievementId;
+  title: string;
+  rewardText: string;
+  scrapBonus: number;
+}
+
+export interface DifficultyDef {
+  id: DifficultyId;
+  name: string;
+  description: string;
+  scrapMult: number;
+  enemyHpMult: number;
+  enemySpeedMult: number;
+  enemyDamageMult: number;
+  spawnRateMult: number;
+  unlockAchievementId?: AchievementId;
+}
+
 export interface RunSummary {
   victory: boolean;
   stageId: StageId;
+  difficultyId: DifficultyId;
   characterId: CharacterId;
   elapsedSec: number;
   level: number;
   kills: number;
   scrapEarned: number;
+  bossesKilled: number;
+  chestsOpened: number;
+  evolutionsCount: number;
+  maxWeaponLevel: number;
   weaponStats: Array<{
     id: WeaponId;
     name: string;
@@ -329,6 +414,7 @@ export interface RunSummary {
   }>;
   newRecord: boolean;
   unlockedCharacters: CharacterId[];
+  newlyUnlockedAchievements: AchievementUnlockNotice[];
 }
 
 export interface SaveData {
@@ -341,6 +427,14 @@ export interface SaveData {
   totalKills: number;
   victories: number;
   muted: boolean;
+  unlockedAchievements: AchievementId[];
+  totalChestsOpened: number;
+  bossesKilled: number;
+  maxLevelReached: number;
+  maxWeaponLevelReached: number;
+  evolutionsCount: number;
+  totalScrapEarned: number;
+  maxSurvivalSec: number;
 }
 
 export interface EngineCallbacks {
@@ -351,6 +445,7 @@ export interface EngineCallbacks {
   onGameOver: (summary: RunSummary) => void;
   onPlaySfx: (name: string) => void;
   onWaveAlert?: (text: string) => void;
+  onAchievementUnlocked?: (notice: AchievementUnlockNotice) => void;
 }
 
 // Data definition interfaces
@@ -378,6 +473,7 @@ export interface WeaponDef {
   evolvedFrom?: BaseWeaponId;
   evolvePassive?: PassiveId;
   evolvesTo?: EvolvedWeaponId;
+  unlockAchievementId?: AchievementId;
   levels: WeaponLevelDef[];
 }
 
@@ -439,6 +535,7 @@ export interface StageDef {
   floorPrimary: string;
   floorSecondary: string;
   floorAccent: string;
+  unlockAchievementId?: AchievementId;
   waves: WaveDef[];
 }
 
@@ -452,5 +549,6 @@ export interface UpgradeDef {
   costStep: number;
   costGrowth?: number;
   perLevel: Partial<Omit<PlayerStats, 'hp'>>;
+  unlockAchievementId?: AchievementId;
   formatValue: (level: number) => string;
 }

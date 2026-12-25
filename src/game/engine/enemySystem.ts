@@ -1,7 +1,8 @@
 import { getEnemyById } from '../data/enemies';
-import { getStageById } from '../data/waves';
+import { DIFFICULTIES, getStageById } from '../data/waves';
 import type {
   BarrelEntity,
+  DifficultyId,
   EnemyEntity,
   EnemyTypeId,
   FloorDecal,
@@ -15,6 +16,7 @@ import { SpatialHash } from './spatialHash';
 
 export interface EnemySystemContext {
   stageId: StageId;
+  difficultyId: DifficultyId;
   elapsedSec: number;
   player: PlayerEntity;
   enemies: EnemyEntity[];
@@ -33,11 +35,22 @@ export interface EnemySystemContext {
 }
 
 const MAX_ACTIVE_ENEMIES = 380;
-const HOSPITAL_Y_MIN = -340;
-const HOSPITAL_Y_MAX = 340;
 const SPAWN_MARGIN = 110;
 const DESPAWN_DIST = 1180;
 const MAX_BARRELS = 10;
+
+export function getStageCorridorHalfY(stageId: StageId): number | null {
+  switch (stageId) {
+    case 'hospital':
+      return 340;
+    case 'subway':
+      return 295;
+    case 'biolab':
+      return 420;
+    default:
+      return null;
+  }
+}
 
 export class EnemySystem {
   private spawnTimer = 0.25;
@@ -72,6 +85,7 @@ export class EnemySystem {
 
   update(dt: number, ctx: EnemySystemContext): void {
     const stage = getStageById(ctx.stageId);
+    const diff = DIFFICULTIES[ctx.difficultyId] ?? DIFFICULTIES.normal;
     const waveIdx = this.findWaveIndex(stage.waves, ctx.elapsedSec);
     const wave = stage.waves[waveIdx];
 
@@ -82,7 +96,7 @@ export class EnemySystem {
       const cap = Math.min(MAX_ACTIVE_ENEMIES, wave.maxEnemies || MAX_ACTIVE_ENEMIES);
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0) {
-        this.spawnTimer = Math.max(0.12, wave.spawnInterval);
+        this.spawnTimer = Math.max(0.09, wave.spawnInterval * diff.spawnRateMult);
         if (ctx.enemies.length < cap) {
           // Spawn a small cluster when interval is low or enemy count is far below cap
           const deficit = cap - ctx.enemies.length;
@@ -198,14 +212,20 @@ export class EnemySystem {
   }
 
   private computeScaledHp(baseHp: number, ctx: EnemySystemContext, waveScale = 1): number {
+    const diff = DIFFICULTIES[ctx.difficultyId] ?? DIFFICULTIES.normal;
     const elapsedMin = ctx.elapsedSec / 60;
-    const mult = (1 + elapsedMin * 0.14) * (1 + ctx.player.level * 0.025) * waveScale;
+    const mult =
+      (1 + elapsedMin * 0.22 + Math.max(0, elapsedMin - 7) * 0.14) *
+      (1 + ctx.player.level * 0.04) *
+      diff.enemyHpMult *
+      waveScale;
     return Math.round(baseHp * mult);
   }
 
   private clampToStage(x: number, y: number, radius: number, stageId: StageId): { x: number; y: number } {
-    if (stageId === 'hospital') {
-      const clampedY = Math.max(HOSPITAL_Y_MIN + radius, Math.min(HOSPITAL_Y_MAX - radius, y));
+    const halfY = getStageCorridorHalfY(stageId);
+    if (halfY !== null) {
+      const clampedY = Math.max(-halfY + radius, Math.min(halfY - radius, y));
       return { x, y: clampedY };
     }
     return { x, y };
@@ -214,8 +234,9 @@ export class EnemySystem {
   private getSpawnPosition(ctx: EnemySystemContext, forcedAngle?: number): { x: number; y: number } {
     const rx = Math.max(460, ctx.viewportHalfW + SPAWN_MARGIN);
     const ry = Math.max(320, ctx.viewportHalfH + SPAWN_MARGIN);
-    if (ctx.stageId === 'hospital') {
-      // Spawn predominantly from left/right ends of the hospital corridor
+    const halfY = getStageCorridorHalfY(ctx.stageId);
+    if (halfY !== null) {
+      // Spawn predominantly from left/right ends of corridor stages
       const side =
         forcedAngle !== undefined
           ? Math.cos(forcedAngle) >= 0
@@ -225,7 +246,7 @@ export class EnemySystem {
           ? -1
           : 1;
       const x = ctx.player.x + side * (rx + Math.random() * 110);
-      const y = HOSPITAL_Y_MIN + 26 + Math.random() * (HOSPITAL_Y_MAX - HOSPITAL_Y_MIN - 52);
+      const y = -halfY + 26 + Math.random() * (halfY * 2 - 52);
       return { x, y };
     }
     const angle = forcedAngle ?? Math.random() * Math.PI * 2;
@@ -243,9 +264,11 @@ export class EnemySystem {
     label?: string
   ): EnemyEntity {
     const def = getEnemyById(type);
+    const diff = DIFFICULTIES[ctx.difficultyId] ?? DIFFICULTIES.normal;
     const clamped = this.clampToStage(x, y, def.radius, ctx.stageId);
     const hp = this.computeScaledHp(def.hp, ctx, wave?.hpScale ?? 1);
-    const speed = def.speed * (wave?.speedScale ?? 1);
+    const speed = def.speed * (wave?.speedScale ?? 1) * diff.enemySpeedMult;
+    const damage = Math.max(1, Math.round(def.damage * diff.enemyDamageMult));
 
     const enemy: EnemyEntity = {
       uid: ctx.nextUid(),
@@ -258,14 +281,21 @@ export class EnemySystem {
       hp,
       maxHp: hp,
       speed,
-      damage: def.damage,
+      damage,
       xpValue: def.xpValue,
       knockbackResist: def.knockbackResist,
       isBoss: def.isBoss,
       hitFlash: 0,
       freezeTimer: 0,
       walkAnim: Math.random() * Math.PI * 2,
-      attackTimer: type === 'spitter' ? 1.8 + Math.random() * 1.6 : 0,
+      attackTimer:
+        type === 'spitter'
+          ? 1.8 + Math.random() * 1.4
+          : type === 'patient_zero'
+          ? 3.2
+          : type === 'butcher_boss'
+          ? 4.0
+          : 0,
       dead: false,
       label: label ?? (def.isBoss ? def.name : undefined),
     };
@@ -302,14 +332,15 @@ export class EnemySystem {
   private spawnEncirclementRing(type: EnemyTypeId, count: number, ctx: EnemySystemContext): void {
     const rx = Math.max(430, ctx.viewportHalfW + 50);
     const ry = Math.max(300, ctx.viewportHalfH + 50);
+    const halfY = getStageCorridorHalfY(ctx.stageId);
     for (let i = 0; i < count; i++) {
       let x: number;
       let y: number;
-      if (ctx.stageId === 'hospital') {
+      if (halfY !== null) {
         const side = i % 2 === 0 ? -1 : 1;
         const lane = Math.floor(i / 2) / Math.max(1, count / 2);
         x = ctx.player.x + side * (rx + (Math.random() - 0.5) * 80);
-        y = HOSPITAL_Y_MIN + 32 + lane * (HOSPITAL_Y_MAX - HOSPITAL_Y_MIN - 64);
+        y = -halfY + 32 + lane * (halfY * 2 - 64);
       } else {
         const a = (i / count) * Math.PI * 2;
         x = ctx.player.x + Math.cos(a) * rx;
@@ -426,6 +457,48 @@ export class EnemySystem {
           }
         }
 
+        // Boss polish: Butcher Hazmat brief rush charge
+        if (e.type === 'butcher_boss') {
+          e.attackTimer -= dt;
+          if (e.attackTimer <= 0 && dist < 440) {
+            e.attackTimer = 4.6;
+            e.vx += dirX * 260;
+            e.vy += dirY * 260;
+            ctx.onScreenShake(3.2, 0.14);
+          }
+        }
+
+        // Boss polish: Patient Zero periodic radial 8-way acid burst
+        if (e.type === 'patient_zero') {
+          e.attackTimer -= dt;
+          if (e.attackTimer <= 0) {
+            e.attackTimer = 3.8;
+            const acidSpeed = 240;
+            for (let k = 0; k < 8; k++) {
+              const a = (k / 8) * Math.PI * 2 + this.elapsedOrAnim(e);
+              ctx.projectiles.push({
+                uid: ctx.nextUid(),
+                weaponId: 'chlorine',
+                x: e.x,
+                y: e.y,
+                vx: Math.cos(a) * acidSpeed,
+                vy: Math.sin(a) * acidSpeed,
+                radius: 10,
+                damage: Math.max(1, Math.round(e.damage * 0.72)),
+                pierce: 1,
+                life: 3.0,
+                maxLife: 3.0,
+                hitSet: new Set<number>(),
+                kind: 'enemy_acid',
+                angle: a,
+                color: '#ef4444',
+                knockback: 0,
+              });
+            }
+            ctx.onScreenShake(4.0, 0.18);
+          }
+        }
+
         // Soft separation from neighbors so hordes look dense without stacking into 1 pixel
         let sepX = 0;
         let sepY = 0;
@@ -466,10 +539,15 @@ export class EnemySystem {
         }
       }
 
-      if (ctx.stageId === 'hospital') {
-        e.y = Math.max(HOSPITAL_Y_MIN + e.radius, Math.min(HOSPITAL_Y_MAX - e.radius, e.y));
+      const halfY = getStageCorridorHalfY(ctx.stageId);
+      if (halfY !== null) {
+        e.y = Math.max(-halfY + e.radius, Math.min(halfY - e.radius, e.y));
       }
     }
+  }
+
+  private elapsedOrAnim(e: EnemyEntity): number {
+    return (e.walkAnim * 0.25) % (Math.PI * 2);
   }
 
   private updateEnemyProjectiles(dt: number, ctx: EnemySystemContext): void {

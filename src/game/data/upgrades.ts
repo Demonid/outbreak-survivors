@@ -59,6 +59,7 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
     costStep: 45,
     costGrowth: 1.3,
     perLevel: { cooldown: -0.04 },
+    unlockAchievementId: 'relentless',
     formatValue: (lvl) => `-${lvl * 4}%`,
   },
   magnet: {
@@ -107,6 +108,7 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
     costStep: 30,
     costGrowth: 1.25,
     perLevel: { luck: 0.08 },
+    unlockAchievementId: 'first_blood',
     formatValue: (lvl) => `+${lvl * 8}%`,
   },
   moveSpeed: {
@@ -121,6 +123,32 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
     perLevel: { moveSpeed: 0.05 },
     formatValue: (lvl) => `+${lvl * 5}%`,
   },
+  revive: {
+    id: 'revive',
+    name: 'Desfibrilador',
+    description: 'Revive una vez con 50% PV y onda expansiva protectora.',
+    iconKey: 'regen_serum',
+    maxLevel: 2,
+    baseCost: 220,
+    costStep: 200,
+    costGrowth: 1.0,
+    perLevel: { revives: 1 },
+    unlockAchievementId: 'near_death',
+    formatValue: (lvl) => `+${lvl} revivir`,
+  },
+  amount: {
+    id: 'amount',
+    name: 'Arsenal Extra',
+    description: 'Añade +1 proyectil global a todas las armas.',
+    iconKey: 'double_mag',
+    maxLevel: 1,
+    baseCost: 450,
+    costStep: 0,
+    costGrowth: 1.0,
+    perLevel: { amount: 1 },
+    unlockAchievementId: 'outbreak_veteran',
+    formatValue: (lvl) => `+${lvl} proy.`,
+  },
 };
 
 export const UPGRADE_IDS: UpgradeId[] = [
@@ -134,6 +162,8 @@ export const UPGRADE_IDS: UpgradeId[] = [
   'greed',
   'luck',
   'moveSpeed',
+  'revive',
+  'amount',
 ];
 
 export function getUpgradeById(id: UpgradeId): UpgradeDef {

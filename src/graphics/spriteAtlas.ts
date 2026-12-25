@@ -830,6 +830,88 @@ function makeWeaponIcon(id: WeaponId): HTMLCanvasElement {
         'HHHGGHH.OO..',
         'HH..........',
       ], { S: '#475569', W: '#e2e8f0', D: '#0f172a', G: '#334155', H: '#7c2d12', O: '#f97316', Y: '#fde047' });
+    case 'flamethrower':
+      return p([
+        '.........OY.',
+        '........OYYO',
+        '.DDSSSSSSOO.',
+        'DORRRRRRSS..',
+        'DOYYYYRRSS..',
+        '.DD..HHGG...',
+        '....HHH.....',
+      ], { D: '#334155', S: '#94a3b8', R: '#dc2626', O: '#f97316', Y: '#fde047', H: '#1f2937', G: '#475569' });
+    case 'hellstorm_jet':
+      return p([
+        '.......CCWW.',
+        '......COOYWC',
+        '.DDSSSSSOYWO',
+        'DBBCCCCSSOO.',
+        'DBBWWCCSS...',
+        '.DD..HHGG...',
+        '....HHH.....',
+      ], { D: '#1e293b', S: '#cbd5e1', B: '#0284c7', C: '#38bdf8', W: '#f0f9ff', O: '#f97316', Y: '#fde047', H: '#0f172a', G: '#475569' });
+    case 'boomerang':
+      return p([
+        '..WWWWWWW...',
+        '.WWSSSSSWW..',
+        'WWS.....SWW.',
+        'WS.......SW.',
+        'WWS..Y..SWW.',
+        '.WWSSYSSWW..',
+        '...WWWWW....',
+      ], { W: '#f1f5f9', S: '#64748b', Y: '#facc15' });
+    case 'vortex_glaive':
+      return p([
+        '...CCCCCC...',
+        '.CCWWWWWWCC.',
+        'CWWPP..PPWWC',
+        'CWP.YYYY.PWC',
+        'CWWPP..PPWWC',
+        '.CCWWWWWWCC.',
+        '...CCCCCC...',
+      ], { C: '#06b6d4', W: '#ecfeff', P: '#a855f7', Y: '#fde047' });
+    case 'turret':
+      return p([
+        '....YYYY....',
+        '..SSSSSSSS..',
+        '.SWWWWWWWSS.',
+        '.SDDSSSSSDDD',
+        '..SSGGGGSS..',
+        '...SS..SS...',
+        '..SSS..SSS..',
+      ], { Y: '#facc15', S: '#64748b', W: '#cbd5e1', D: '#0f172a', G: '#334155' });
+    case 'railgun_drone':
+      return p([
+        '....CCCC....',
+        '..SSWWWWSS..',
+        '.SWWCCCCWWCC',
+        'SSDDWWWWDDCC',
+        '..SSGGGGSS..',
+        '...C.SS.C...',
+        '....C..C....',
+      ], { C: '#38bdf8', W: '#f0f9ff', S: '#475569', D: '#0f172a', G: '#1e293b' });
+    case 'grenade':
+      return p([
+        '....SSSS....',
+        '...SGGGG....',
+        '..GGLLLLGG..',
+        '.GGLLWWLLGG.',
+        '.GGGRRRRGGG.',
+        '.GGLLLLLLGG.',
+        '..GGGGGGGG..',
+        '...GGGGGG...',
+      ], { S: '#94a3b8', G: '#3f6212', L: '#65a30d', W: '#a3e635', R: '#dc2626' });
+    case 'orbital_nuke':
+      return p([
+        '.....RR.....',
+        '...RRWWRR...',
+        '..ROOYYOOR..',
+        '.RWWYYYYWWR.',
+        '..ROOYYOOR..',
+        '...RRWWRR...',
+        '.....RR.....',
+        '....YYYY....',
+      ], { R: '#dc2626', O: '#f97316', Y: '#fde047', W: '#fffbeb' });
   }
 }
 
@@ -953,6 +1035,17 @@ function makePassiveIcon(id: PassiveId): HTMLCanvasElement {
         'CBBBBBBBBC',
         '.CCCCCCCC.',
       ], { C: '#1d4ed8', W: '#eff6ff', Y: '#facc15', B: '#1e3a8a' });
+    case 'crit_scope':
+      return p([
+        '...RRRR...',
+        '..R.WW.R..',
+        '.R..RR..R.',
+        'RWWRWWRWWR',
+        'RWWRWWRWWR',
+        '.R..RR..R.',
+        '..R.WW.R..',
+        '...RRRR...',
+      ], { R: '#ef4444', W: '#fef2f2' });
   }
 }
 
@@ -1029,7 +1122,9 @@ export class SpriteAtlas {
 
     const weaponIds: WeaponId[] = [
       'machete', 'pistol', 'knives', 'molotov', 'saws', 'chlorine', 'tesla', 'shotgun',
+      'flamethrower', 'boomerang', 'turret', 'grenade',
       'bloodsaw', 'vector', 'needlestorm', 'napalm_hell', 'shredder_ring', 'bio_plague', 'emp_storm', 'shrapnel_cannon',
+      'hellstorm_jet', 'vortex_glaive', 'railgun_drone', 'orbital_nuke',
     ];
     this.weaponIconUrls = {} as Record<WeaponId, string>;
     for (const id of weaponIds) {
@@ -1039,6 +1134,7 @@ export class SpriteAtlas {
     const passiveIds: PassiveId[] = [
       'hollow_ammo', 'adrenaline', 'napalm_tank', 'double_mag', 'lithium_battery',
       'rifled_barrel', 'med_pouch', 'regen_serum', 'magnet', 'combat_boots', 'survival_guide',
+      'crit_scope',
     ];
     this.passiveIconUrls = {} as Record<PassiveId, string>;
     for (const id of passiveIds) {

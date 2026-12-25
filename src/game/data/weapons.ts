@@ -192,6 +192,98 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     ],
   },
 
+  flamethrower: {
+    id: 'flamethrower',
+    name: 'Lanzallamas Casero',
+    description: 'Chorro corto continuo de fuego frontal que atraviesa la horda.',
+    iconKey: 'flamethrower',
+    isEvolved: false,
+    color: '#f97316',
+    maxLevel: 8,
+    evolvePassive: 'combat_boots',
+    evolvesTo: 'hellstorm_jet',
+    unlockAchievementId: 'pyromaniac',
+    levels: [
+      { damage: 9, cooldown: 0.24, amount: 1, area: 1.0, speed: 320, duration: 0.46, pierce: 6, knockback: 55, levelDesc: 'Ráfaga corta de llamas perforantes.' },
+      { damage: 11, cooldown: 0.22, amount: 1, area: 1.08, speed: 340, duration: 0.48, pierce: 7, knockback: 60, levelDesc: '+2 daño, llama más ancha.' },
+      { damage: 13, cooldown: 0.20, amount: 2, area: 1.14, speed: 355, duration: 0.50, pierce: 8, knockback: 65, levelDesc: '+1 chorro, mayor alcance.' },
+      { damage: 16, cooldown: 0.19, amount: 2, area: 1.22, speed: 375, duration: 0.53, pierce: 9, knockback: 72, levelDesc: '+3 daño, cono incendiario amplio.' },
+      { damage: 19, cooldown: 0.17, amount: 2, area: 1.30, speed: 395, duration: 0.56, pierce: 10, knockback: 78, levelDesc: '+1 perforación, cadencia mayor.' },
+      { damage: 23, cooldown: 0.16, amount: 3, area: 1.38, speed: 415, duration: 0.58, pierce: 12, knockback: 85, levelDesc: '3 chorros simultáneos abrasadores.' },
+      { damage: 27, cooldown: 0.14, amount: 3, area: 1.46, speed: 435, duration: 0.62, pierce: 14, knockback: 92, levelDesc: '+4 daño, alcance extendido.' },
+      { damage: 33, cooldown: 0.12, amount: 4, area: 1.56, speed: 460, duration: 0.66, pierce: 16, knockback: 105, levelDesc: 'Muro implacable de fuego líquido.' },
+    ],
+  },
+
+  boomerang: {
+    id: 'boomerang',
+    name: 'Sierra Búmeran',
+    description: 'Lanza discos dentados que frenan y regresan hacia ti golpeando dos veces.',
+    iconKey: 'boomerang',
+    isEvolved: false,
+    color: '#38bdf8',
+    maxLevel: 8,
+    evolvePassive: 'magnet',
+    evolvesTo: 'vortex_glaive',
+    unlockAchievementId: 'tenacious',
+    levels: [
+      { damage: 20, cooldown: 1.65, amount: 1, area: 1.0, speed: 420, duration: 1.45, pierce: 99, knockback: 135, levelDesc: '1 disco que va y regresa hiriendo.' },
+      { damage: 24, cooldown: 1.58, amount: 1, area: 1.10, speed: 440, duration: 1.50, pierce: 99, knockback: 145, levelDesc: '+4 daño, +10% tamaño del disco.' },
+      { damage: 28, cooldown: 1.50, amount: 2, area: 1.16, speed: 460, duration: 1.55, pierce: 99, knockback: 155, levelDesc: '+1 búmeran, retorno más veloz.' },
+      { damage: 33, cooldown: 1.42, amount: 2, area: 1.24, speed: 485, duration: 1.60, pierce: 99, knockback: 168, levelDesc: '+5 daño, mayor radio de corte.' },
+      { damage: 39, cooldown: 1.34, amount: 3, area: 1.30, speed: 510, duration: 1.65, pierce: 99, knockback: 180, levelDesc: '+1 búmeran en abanico triple.' },
+      { damage: 45, cooldown: 1.26, amount: 3, area: 1.38, speed: 535, duration: 1.70, pierce: 99, knockback: 195, levelDesc: '+6 daño, enfriamiento reducido.' },
+      { damage: 52, cooldown: 1.18, amount: 4, area: 1.46, speed: 560, duration: 1.75, pierce: 99, knockback: 210, levelDesc: '4 sierras de ida y vuelta.' },
+      { damage: 62, cooldown: 1.08, amount: 4, area: 1.58, speed: 590, duration: 1.85, pierce: 99, knockback: 230, levelDesc: 'Cuchillas masivas de alta potencia.' },
+    ],
+  },
+
+  turret: {
+    id: 'turret',
+    name: 'Torreta Automática',
+    description: 'Despliega drones centinela que orbitan y disparan balas trazadoras.',
+    iconKey: 'turret',
+    isEvolved: false,
+    color: '#facc15',
+    maxLevel: 8,
+    evolvePassive: 'survival_guide',
+    evolvesTo: 'railgun_drone',
+    unlockAchievementId: 'field_engineer',
+    levels: [
+      { damage: 15, cooldown: 4.5, amount: 1, area: 1.0, speed: 620, duration: 7.0, pierce: 1, knockback: 75, levelDesc: '1 dron centinela con autoapuntado.' },
+      { damage: 18, cooldown: 4.3, amount: 1, area: 1.06, speed: 650, duration: 7.5, pierce: 1, knockback: 82, levelDesc: '+3 daño, dura +0.5s.' },
+      { damage: 22, cooldown: 4.1, amount: 2, area: 1.10, speed: 680, duration: 8.0, pierce: 1, knockback: 88, levelDesc: '+1 dron desplegado simultáneo.' },
+      { damage: 26, cooldown: 3.9, amount: 2, area: 1.16, speed: 710, duration: 8.5, pierce: 2, knockback: 95, levelDesc: '+1 perforación, +4 daño.' },
+      { damage: 31, cooldown: 3.6, amount: 2, area: 1.22, speed: 740, duration: 9.2, pierce: 2, knockback: 102, levelDesc: 'Fuego rápido y mayor duración.' },
+      { damage: 36, cooldown: 3.4, amount: 3, area: 1.28, speed: 770, duration: 9.8, pierce: 2, knockback: 110, levelDesc: '3 torretas orbitales de cobertura.' },
+      { damage: 42, cooldown: 3.2, amount: 3, area: 1.35, speed: 800, duration: 10.5, pierce: 3, knockback: 118, levelDesc: '+1 perforación, +6 daño.' },
+      { damage: 50, cooldown: 2.9, amount: 4, area: 1.42, speed: 840, duration: 11.5, pierce: 3, knockback: 130, levelDesc: 'Escuadrón de 4 torretas letales.' },
+    ],
+  },
+
+  grenade: {
+    id: 'grenade',
+    name: 'Lanzagranadas M79',
+    description: 'Proyectiles explosivos en arco con enorme daño de área y quemadura.',
+    iconKey: 'grenade',
+    isEvolved: false,
+    color: '#84cc16',
+    maxLevel: 8,
+    evolvePassive: 'crit_scope',
+    evolvesTo: 'orbital_nuke',
+    unlockAchievementId: 'boss_hunter',
+    levels: [
+      { damage: 42, cooldown: 2.95, amount: 1, area: 1.0, speed: 340, duration: 1.0, pierce: 999, knockback: 280, levelDesc: '1 granada explosiva de alto impacto.' },
+      { damage: 50, cooldown: 2.82, amount: 1, area: 1.12, speed: 355, duration: 1.0, pierce: 999, knockback: 300, levelDesc: '+8 daño, +12% radio de explosión.' },
+      { damage: 58, cooldown: 2.68, amount: 2, area: 1.18, speed: 370, duration: 1.0, pierce: 999, knockback: 320, levelDesc: '+1 granada por descarga.' },
+      { damage: 68, cooldown: 2.52, amount: 2, area: 1.28, speed: 385, duration: 1.0, pierce: 999, knockback: 340, levelDesc: '+10 daño, onda expansiva mayor.' },
+      { damage: 80, cooldown: 2.38, amount: 2, area: 1.38, speed: 400, duration: 1.0, pierce: 999, knockback: 365, levelDesc: 'Gran explosión y recarga reducida.' },
+      { damage: 92, cooldown: 2.22, amount: 3, area: 1.46, speed: 415, duration: 1.0, pierce: 999, knockback: 385, levelDesc: '3 granadas demoledoras por salva.' },
+      { damage: 108, cooldown: 2.06, amount: 3, area: 1.56, speed: 430, duration: 1.0, pierce: 999, knockback: 410, levelDesc: '+16 daño, cráteres devastadores.' },
+      { damage: 128, cooldown: 1.88, amount: 4, area: 1.68, speed: 450, duration: 1.0, pierce: 999, knockback: 440, levelDesc: 'Bombardeo de 4 granadas pesadas.' },
+    ],
+  },
+
   // ─────────────────────────────────────────────
   // 8 ARMAS EVOLUCIONADAS
   // ─────────────────────────────────────────────
@@ -314,6 +406,66 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
       { damage: 64, cooldown: 0.95, amount: 18, area: 1.80, speed: 680, duration: 0.72, pierce: 7, knockback: 420, levelDesc: 'Anillo explosivo de 360° de metralla.' },
     ],
   },
+
+  hellstorm_jet: {
+    id: 'hellstorm_jet',
+    name: 'Incinerador Dragón',
+    description: 'EVOLUCIÓN: Doble chorro azul-naranja de largo alcance y críticos letales.',
+    iconKey: 'hellstorm_jet',
+    isEvolved: true,
+    color: '#38bdf8',
+    maxLevel: 1,
+    evolvedFrom: 'flamethrower',
+    evolvePassive: 'combat_boots',
+    levels: [
+      { damage: 52, cooldown: 0.09, amount: 4, area: 1.95, speed: 560, duration: 0.80, pierce: 28, knockback: 145, levelDesc: 'Torrente gemelo azul-naranja con alto crítico.' },
+    ],
+  },
+
+  vortex_glaive: {
+    id: 'vortex_glaive',
+    name: 'Vórtice Magnético',
+    description: 'EVOLUCIÓN: Enormes glaives de plasma que perforan y golpean varias veces.',
+    iconKey: 'vortex_glaive',
+    isEvolved: true,
+    color: '#22d3ee',
+    maxLevel: 1,
+    evolvedFrom: 'boomerang',
+    evolvePassive: 'magnet',
+    levels: [
+      { damage: 94, cooldown: 0.88, amount: 5, area: 2.05, speed: 660, duration: 2.15, pierce: 999, knockback: 285, levelDesc: '5 glaives de plasma de retorno múltiple.' },
+    ],
+  },
+
+  railgun_drone: {
+    id: 'railgun_drone',
+    name: 'Dron Cañón de Riel',
+    description: 'EVOLUCIÓN: Drones tácticos que disparan haces láser perforantes de alto daño.',
+    iconKey: 'railgun_drone',
+    isEvolved: true,
+    color: '#06b6d4',
+    maxLevel: 1,
+    evolvedFrom: 'turret',
+    evolvePassive: 'survival_guide',
+    levels: [
+      { damage: 112, cooldown: 2.2, amount: 4, area: 1.75, speed: 1200, duration: 14.0, pierce: 999, knockback: 210, levelDesc: '4 drones con láser de riel perforante.' },
+    ],
+  },
+
+  orbital_nuke: {
+    id: 'orbital_nuke',
+    name: 'Bombardeo Táctico',
+    description: 'EVOLUCIÓN: Ataques orbitales termonucleares que sacuden el mapa.',
+    iconKey: 'orbital_nuke',
+    isEvolved: true,
+    color: '#ef4444',
+    maxLevel: 1,
+    evolvedFrom: 'grenade',
+    evolvePassive: 'crit_scope',
+    levels: [
+      { damage: 240, cooldown: 1.65, amount: 3, area: 2.35, speed: 460, duration: 1.15, pierce: 999, knockback: 560, levelDesc: 'Detonaciones orbitales masivas con onda sísmica.' },
+    ],
+  },
 };
 
 export const BASE_WEAPON_IDS: BaseWeaponId[] = [
@@ -325,6 +477,10 @@ export const BASE_WEAPON_IDS: BaseWeaponId[] = [
   'chlorine',
   'tesla',
   'shotgun',
+  'flamethrower',
+  'boomerang',
+  'turret',
+  'grenade',
 ];
 
 export const EVOLVED_WEAPON_IDS: EvolvedWeaponId[] = [
@@ -336,6 +492,10 @@ export const EVOLVED_WEAPON_IDS: EvolvedWeaponId[] = [
   'bio_plague',
   'emp_storm',
   'shrapnel_cannon',
+  'hellstorm_jet',
+  'vortex_glaive',
+  'railgun_drone',
+  'orbital_nuke',
 ];
 
 export const EVOLUTION_RECIPES: EvolutionRecipe[] = [
@@ -347,6 +507,10 @@ export const EVOLUTION_RECIPES: EvolutionRecipe[] = [
   { baseWeapon: 'chlorine', passive: 'regen_serum', evolvedWeapon: 'bio_plague' },
   { baseWeapon: 'tesla', passive: 'double_mag', evolvedWeapon: 'emp_storm' },
   { baseWeapon: 'shotgun', passive: 'hollow_ammo', evolvedWeapon: 'shrapnel_cannon' },
+  { baseWeapon: 'flamethrower', passive: 'combat_boots', evolvedWeapon: 'hellstorm_jet' },
+  { baseWeapon: 'boomerang', passive: 'magnet', evolvedWeapon: 'vortex_glaive' },
+  { baseWeapon: 'turret', passive: 'survival_guide', evolvedWeapon: 'railgun_drone' },
+  { baseWeapon: 'grenade', passive: 'crit_scope', evolvedWeapon: 'orbital_nuke' },
 ];
 
 export function getEvolutionForWeapon(id: WeaponId): EvolutionRecipe | undefined {

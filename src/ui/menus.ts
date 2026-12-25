@@ -1,20 +1,32 @@
 import {
+  ACHIEVEMENT_BY_ID,
+  ACHIEVEMENTS,
   CHARACTERS,
+  DIFFICULTIES,
+  DIFFICULTY_IDS,
   EVOLUTION_RECIPES,
+  getAchievementProgress,
   getPassiveById,
   getStageScrapMultiplier,
   getUpgradeCost,
   getWeaponById,
+  isDifficultyUnlocked,
+  isStageUnlocked,
+  isUpgradeUnlocked,
+  isWeaponUnlocked,
+  STAGE_IDS,
   STAGES,
   UPGRADE_IDS,
   UPGRADES,
 } from '../game/data';
 import type {
   CharacterId,
+  DifficultyId,
   SaveData,
   StageId,
   UpgradeId,
 } from '../game/types';
+import type { InputHintMode } from './hud';
 import {
   createPixelImg,
   formatInt,
@@ -22,12 +34,10 @@ import {
   type IconProvider,
 } from './icons';
 
-import type { InputHintMode } from './hud';
-
-export type MenuScreen = 'title' | 'setup' | 'armory' | 'evolutions';
+export type MenuScreen = 'title' | 'setup' | 'armory' | 'evolutions' | 'achievements';
 
 export interface MenusCallbacks {
-  onStartRun: (characterId: CharacterId, stageId: StageId) => void;
+  onStartRun: (characterId: CharacterId, stageId: StageId, difficultyId: DifficultyId) => void;
   onUnlockCharacter: (characterId: CharacterId) => void;
   onBuyUpgrade: (upgradeId: UpgradeId) => void;
   onRefundAll: () => void;
@@ -37,7 +47,6 @@ export interface MenusCallbacks {
 }
 
 const CHARACTER_ORDER: CharacterId[] = ['elena', 'marcus', 'lin', 'rico'];
-const STAGE_ORDER: StageId[] = ['highway', 'hospital'];
 
 export class MenusView {
   public readonly element: HTMLDivElement;
@@ -45,9 +54,11 @@ export class MenusView {
   private readonly callbacks: MenusCallbacks;
 
   private screen: MenuScreen = 'title';
+  private lastRenderedScreen: MenuScreen | null = null;
   private save: SaveData | null = null;
   private selectedCharacter: CharacterId = 'elena';
   private selectedStage: StageId = 'highway';
+  private selectedDifficulty: DifficultyId = 'normal';
   private inputMode: InputHintMode = 'keyboard';
   private controllerLabel = 'Xbox';
   private installAvailable = false;
@@ -99,6 +110,12 @@ export class MenusView {
     if (!save.unlockedCharacters.includes(this.selectedCharacter)) {
       this.selectedCharacter = save.unlockedCharacters[0] ?? 'elena';
     }
+    if (!isStageUnlocked(this.selectedStage, save)) {
+      this.selectedStage = 'highway';
+    }
+    if (!isDifficultyUnlocked(this.selectedDifficulty, save)) {
+      this.selectedDifficulty = 'normal';
+    }
     if (!this.element.classList.contains('hidden')) {
       this.render();
     }
@@ -110,6 +127,10 @@ export class MenusView {
 
   public getSelectedStage(): StageId {
     return this.selectedStage;
+  }
+
+  public getSelectedDifficulty(): DifficultyId {
+    return this.selectedDifficulty;
   }
 
   public setInputHintMode(mode: InputHintMode, controllerLabel?: string): void {
@@ -139,6 +160,11 @@ export class MenusView {
   }
 
   private render(): void {
+    // Preserve scroll position on mobile/desktop when re-rendering the SAME screen (e.g. buying an Armory upgrade!)
+    const preserveScroll = this.lastRenderedScreen === this.screen;
+    const prevBody = preserveScroll ? this.element.querySelector('.sub-body') : null;
+    const prevScrollTop = prevBody ? prevBody.scrollTop : 0;
+
     this.element.innerHTML = '';
     this.titleGpPill = null;
     this.installBtn = null;
@@ -156,8 +182,26 @@ export class MenusView {
         this.element.appendChild(this.renderArmory(this.save));
         break;
       case 'evolutions':
-        this.element.appendChild(this.renderEvolutions());
+        this.element.appendChild(this.renderEvolutions(this.save));
         break;
+      case 'achievements':
+        this.element.appendChild(this.renderAchievements(this.save));
+        break;
+    }
+
+    this.lastRenderedScreen = this.screen;
+
+    const newBody = this.element.querySelector('.sub-body') as HTMLElement | null;
+    if (newBody) {
+      const targetScroll = preserveScroll ? prevScrollTop : 0;
+      newBody.scrollTop = targetScroll;
+      if (targetScroll > 0) {
+        requestAnimationFrame(() => {
+          if (newBody.isConnected) {
+            newBody.scrollTop = targetScroll;
+          }
+        });
+      }
     }
   }
 
@@ -238,6 +282,7 @@ export class MenusView {
     // Primary buttons
     const actions = document.createElement('div');
     actions.className = 'title-actions';
+    actions.style.width = 'min(480px, 100%)';
 
     const playBtn = document.createElement('button');
     playBtn.type = 'button';
@@ -251,11 +296,11 @@ export class MenusView {
     });
 
     const row = document.createElement('div');
-    row.className = 'title-actions-row';
+    row.className = 'title-actions-row title-actions-row--three';
 
     const armoryBtn = document.createElement('button');
     armoryBtn.type = 'button';
-    armoryBtn.className = 'btn btn-secondary';
+    armoryBtn.className = 'btn btn-secondary btn-sm';
     armoryBtn.textContent = '🔧 ARMERÍA';
     armoryBtn.addEventListener('click', () => {
       this.callbacks.onUiClick();
@@ -265,15 +310,30 @@ export class MenusView {
 
     const evoBtn = document.createElement('button');
     evoBtn.type = 'button';
-    evoBtn.className = 'btn btn-secondary';
-    evoBtn.textContent = '⚗ GUÍA DE EVOLUCIONES';
+    evoBtn.className = 'btn btn-secondary btn-sm';
+    evoBtn.textContent = '⚗ EVOLUCIONES';
     evoBtn.addEventListener('click', () => {
       this.callbacks.onUiClick();
       this.screen = 'evolutions';
       this.render();
     });
 
-    row.append(armoryBtn, evoBtn);
+    const unlockedCount = save.unlockedAchievements?.length ?? 0;
+    const achBtn = document.createElement('button');
+    achBtn.type = 'button';
+    achBtn.className = 'btn btn-secondary btn-sm';
+    achBtn.append(document.createTextNode('🏆 LOGROS '));
+    const achPill = document.createElement('span');
+    achPill.className = 'ach-count-pill';
+    achPill.textContent = `${unlockedCount}/${ACHIEVEMENTS.length}`;
+    achBtn.appendChild(achPill);
+    achBtn.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.screen = 'achievements';
+      this.render();
+    });
+
+    row.append(armoryBtn, evoBtn, achBtn);
 
     const installBtn = document.createElement('button');
     installBtn.type = 'button';
@@ -290,8 +350,8 @@ export class MenusView {
 
     // Stats strip
     const bestTimeSec = Math.max(
-      save.bestTime.highway ?? 0,
-      save.bestTime.hospital ?? 0
+      save.maxSurvivalSec ?? 0,
+      ...STAGE_IDS.map((sid) => save.bestTime[sid] ?? 0)
     );
     const strip = document.createElement('div');
     strip.className = 'title-stats-strip';
@@ -431,31 +491,99 @@ export class MenusView {
 
     body.appendChild(survGrid);
 
-    // Stages
+    // Difficulty selector
+    const diffLabel = document.createElement('h3');
+    diffLabel.className = 'section-label';
+    diffLabel.textContent = 'Dificultad';
+    body.appendChild(diffLabel);
+
+    const diffGrid = document.createElement('div');
+    diffGrid.className = 'difficulty-grid';
+
+    for (const dId of DIFFICULTY_IDS) {
+      const diff = DIFFICULTIES[dId];
+      const unlocked = isDifficultyUnlocked(dId, save);
+      const selected = unlocked && this.selectedDifficulty === dId;
+
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = `difficulty-card difficulty-card--${dId}`;
+      if (selected) card.classList.add('difficulty-card--selected');
+      if (!unlocked) {
+        card.classList.add('difficulty-card--locked');
+        card.disabled = true;
+      } else {
+        card.setAttribute('data-gp-focusable', 'true');
+      }
+
+      const top = document.createElement('div');
+      top.className = 'difficulty-card-top';
+      const dName = document.createElement('h4');
+      dName.className = 'difficulty-name';
+      dName.textContent = unlocked ? diff.name : `🔒 ${diff.name}`;
+      top.appendChild(dName);
+
+      const multPill = document.createElement('span');
+      multPill.className = unlocked ? 'pill pill--bonus' : 'pill pill--lvl';
+      multPill.textContent = `×${diff.scrapMult.toFixed(diff.scrapMult % 1 === 0 ? 1 : 2)} Chatarra`;
+      top.appendChild(multPill);
+
+      const dDesc = document.createElement('p');
+      dDesc.className = 'difficulty-desc';
+      if (!unlocked && diff.unlockAchievementId) {
+        const ach = ACHIEVEMENT_BY_ID[diff.unlockAchievementId];
+        dDesc.textContent = `Logro: ${ach.title} (${ach.description})`;
+      } else {
+        dDesc.textContent = diff.description;
+      }
+
+      card.append(top, dDesc);
+      if (unlocked) {
+        card.addEventListener('click', () => {
+          if (this.selectedDifficulty !== dId) {
+            this.callbacks.onUiClick();
+            this.selectedDifficulty = dId;
+            this.render();
+          }
+        });
+      }
+
+      diffGrid.appendChild(card);
+    }
+
+    body.appendChild(diffGrid);
+
+    // Stages (4)
     const stageLabel = document.createElement('h3');
     stageLabel.className = 'section-label';
-    stageLabel.textContent = 'Elige el Escenario';
+    stageLabel.textContent = 'Elige el Escenario (4 Mapas)';
     body.appendChild(stageLabel);
 
     const stageGrid = document.createElement('div');
     stageGrid.className = 'stage-grid';
 
-    for (const id of STAGE_ORDER) {
+    for (const id of STAGE_IDS) {
       const stage = STAGES[id];
       const mult = getStageScrapMultiplier(id);
-      const selected = this.selectedStage === id;
+      const unlocked = isStageUnlocked(id, save);
+      const selected = unlocked && this.selectedStage === id;
 
       const card = document.createElement('button');
       card.type = 'button';
       card.className = `stage-card stage-card--${id}`;
-      card.setAttribute('data-gp-focusable', 'true');
       if (selected) card.classList.add('stage-card--selected');
+      if (!unlocked) {
+        card.classList.add('stage-card--locked');
+        card.disabled = true;
+      } else {
+        card.setAttribute('data-gp-focusable', 'true');
+      }
 
       const top = document.createElement('div');
       top.className = 'stage-card-top';
       const sName = document.createElement('h4');
       sName.className = 'stage-name';
-      sName.textContent = stage.name;
+      sName.textContent = unlocked ? stage.name : `🔒 ${stage.name}`;
       top.appendChild(sName);
 
       if (mult > 1) {
@@ -474,25 +602,35 @@ export class MenusView {
       desc.className = 'stage-desc';
       desc.textContent = stage.description;
 
-      const meta = document.createElement('div');
-      meta.className = 'stage-meta';
-      const bestTime = save.bestTime[id] ?? 0;
-      const bestKills = save.bestKills[id] ?? 0;
-      meta.innerHTML = `<span>⏱ ${formatTime(stage.targetDurationSec)}</span><span>🏆 Récord: ${formatTime(bestTime)}</span><span>☠ ${formatInt(bestKills)}</span>`;
+      card.append(top, desc);
 
-      card.append(top, desc, meta);
-      card.addEventListener('click', () => {
-        if (this.selectedStage !== id) {
-          this.callbacks.onUiClick();
-          this.selectedStage = id;
-          this.render();
-        }
-      });
+      if (!unlocked && stage.unlockAchievementId) {
+        const ach = ACHIEVEMENT_BY_ID[stage.unlockAchievementId];
+        const lockNote = document.createElement('span');
+        lockNote.className = 'stage-lock-note';
+        lockNote.textContent = `🔒 Desbloquea con logro: ${ach.title}`;
+        card.appendChild(lockNote);
+      } else {
+        const meta = document.createElement('div');
+        meta.className = 'stage-meta';
+        const bestTime = save.bestTime[id] ?? 0;
+        const bestKills = save.bestKills[id] ?? 0;
+        meta.innerHTML = `<span>⏱ ${formatTime(stage.targetDurationSec)}</span><span>🏆 Récord: ${formatTime(bestTime)}</span><span>☠ ${formatInt(bestKills)}</span>`;
+        card.appendChild(meta);
+        card.addEventListener('click', () => {
+          if (this.selectedStage !== id) {
+            this.callbacks.onUiClick();
+            this.selectedStage = id;
+            this.render();
+          }
+        });
+      }
 
       stageGrid.appendChild(card);
     }
 
     body.appendChild(stageGrid);
+
     const gpHint = document.createElement('div');
     gpHint.className = 'gp-footer-hint hidden';
     gpHint.textContent = '🎮 [A] SELECCIONAR • [START] COMENZAR • [B] VOLVER';
@@ -510,7 +648,8 @@ export class MenusView {
     summaryText.style.color = '#cbd5e1';
     const selChar = CHARACTERS[this.selectedCharacter];
     const selStage = STAGES[this.selectedStage];
-    summaryText.innerHTML = `<strong>${selChar.name}</strong> • ${selStage.name}`;
+    const selDiff = DIFFICULTIES[this.selectedDifficulty];
+    summaryText.innerHTML = `<strong>${selChar.name}</strong> • ${selStage.name} • <span style="color:#fbbf24">${selDiff.name}</span>`;
 
     const startBtn = document.createElement('button');
     startBtn.type = 'button';
@@ -520,7 +659,7 @@ export class MenusView {
     startBtn.textContent = 'COMENZAR PARTIDA';
     startBtn.addEventListener('click', () => {
       this.callbacks.onUiClick();
-      this.callbacks.onStartRun(this.selectedCharacter, this.selectedStage);
+      this.callbacks.onStartRun(this.selectedCharacter, this.selectedStage, this.selectedDifficulty);
     });
 
     footer.append(summaryText, startBtn);
@@ -564,14 +703,19 @@ export class MenusView {
     let hasAnyUpgrade = false;
     for (const id of UPGRADE_IDS) {
       const def = UPGRADES[id];
+      const unlocked = isUpgradeUnlocked(id, save);
       const level = save.upgrades[id] ?? 0;
       if (level > 0) hasAnyUpgrade = true;
       const maxed = level >= def.maxLevel;
       const cost = maxed ? 0 : getUpgradeCost(id, level);
-      const canAfford = !maxed && save.scrap >= cost;
+      const canAfford = unlocked && !maxed && save.scrap >= cost;
 
       const card = document.createElement('div');
-      card.className = maxed ? 'upgrade-card upgrade-card--maxed' : 'upgrade-card';
+      card.className = !unlocked
+        ? 'upgrade-card upgrade-card--locked'
+        : maxed
+          ? 'upgrade-card upgrade-card--maxed'
+          : 'upgrade-card';
 
       const info = document.createElement('div');
       info.className = 'upgrade-info';
@@ -580,10 +724,14 @@ export class MenusView {
       titleRow.className = 'upgrade-title-row';
       const uName = document.createElement('span');
       uName.className = 'upgrade-name';
-      uName.textContent = def.name;
+      uName.textContent = unlocked ? def.name : `🔒 ${def.name}`;
       const uBonus = document.createElement('span');
       uBonus.className = 'upgrade-bonus';
-      uBonus.textContent = level > 0 ? `Actual: ${def.formatValue(level)}` : `Nv 0/${def.maxLevel}`;
+      uBonus.textContent = !unlocked
+        ? 'Bloqueado'
+        : level > 0
+          ? `Actual: ${def.formatValue(level)}`
+          : `Nv 0/${def.maxLevel}`;
       titleRow.append(uName, uBonus);
 
       const uDesc = document.createElement('div');
@@ -603,7 +751,13 @@ export class MenusView {
       const action = document.createElement('div');
       action.className = 'upgrade-action';
 
-      if (maxed) {
+      if (!unlocked && def.unlockAchievementId) {
+        const ach = ACHIEVEMENT_BY_ID[def.unlockAchievementId];
+        const lockLbl = document.createElement('span');
+        lockLbl.className = 'upgrade-lock-note';
+        lockLbl.textContent = `🔒 Logro: ${ach.title}`;
+        action.appendChild(lockLbl);
+      } else if (maxed) {
         const maxPill = document.createElement('span');
         maxPill.className = 'pill pill--new';
         maxPill.textContent = 'MÁXIMO';
@@ -656,7 +810,7 @@ export class MenusView {
     return panel;
   }
 
-  private renderEvolutions(): HTMLElement {
+  private renderEvolutions(save: SaveData): HTMLElement {
     const panel = document.createElement('div');
     panel.className = 'sub-screen';
 
@@ -676,7 +830,7 @@ export class MenusView {
     });
     const title = document.createElement('h2');
     title.className = 'sub-title';
-    title.textContent = 'Guía de Evoluciones (8 Recetas)';
+    title.textContent = `Guía de Evoluciones (${EVOLUTION_RECIPES.length} Recetas)`;
     titleGroup.append(backBtn, title);
     header.appendChild(titleGroup);
     panel.appendChild(header);
@@ -699,9 +853,10 @@ export class MenusView {
       const base = getWeaponById(recipe.baseWeapon);
       const passive = getPassiveById(recipe.passive);
       const evolved = getWeaponById(recipe.evolvedWeapon);
+      const unlocked = isWeaponUnlocked(recipe.baseWeapon, save);
 
       const card = document.createElement('div');
-      card.className = 'evo-card';
+      card.className = unlocked ? 'evo-card' : 'evo-card evo-card--locked';
 
       const formula = document.createElement('div');
       formula.className = 'evo-formula';
@@ -754,6 +909,15 @@ export class MenusView {
       desc.textContent = evolved.description;
 
       card.append(formula, desc);
+
+      if (!unlocked && base.unlockAchievementId) {
+        const ach = ACHIEVEMENT_BY_ID[base.unlockAchievementId];
+        const lockBadge = document.createElement('span');
+        lockBadge.className = 'evo-lock-badge';
+        lockBadge.textContent = `🔒 Logro: ${ach.title}`;
+        card.appendChild(lockBadge);
+      }
+
       grid.appendChild(card);
     }
 
@@ -774,6 +938,131 @@ export class MenusView {
       this.render();
     });
     footer.style.justifyContent = 'flex-end';
+    footer.appendChild(closeBtn);
+    panel.appendChild(footer);
+
+    return panel;
+  }
+
+  private renderAchievements(save: SaveData): HTMLElement {
+    const panel = document.createElement('div');
+    panel.className = 'sub-screen';
+
+    const unlockedCount = save.unlockedAchievements?.length ?? 0;
+
+    const header = document.createElement('div');
+    header.className = 'sub-header';
+    const titleGroup = document.createElement('div');
+    titleGroup.className = 'sub-title-group';
+    const backBtn = document.createElement('button');
+    backBtn.type = 'button';
+    backBtn.className = 'btn btn-ghost btn-sm';
+    backBtn.setAttribute('data-gp-back', 'true');
+    backBtn.textContent = '← Volver';
+    backBtn.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.screen = 'title';
+      this.render();
+    });
+    const title = document.createElement('h2');
+    title.className = 'sub-title';
+    title.textContent = `Logros y Desbloqueos`;
+    titleGroup.append(backBtn, title);
+
+    const countPill = document.createElement('span');
+    countPill.className = 'pill pill--gold';
+    countPill.style.fontSize = '13px';
+    countPill.style.padding = '5px 12px';
+    countPill.textContent = `🏆 ${unlockedCount} / ${ACHIEVEMENTS.length}`;
+
+    header.append(titleGroup, countPill);
+    panel.appendChild(header);
+
+    const body = document.createElement('div');
+    body.className = 'sub-body';
+
+    const grid = document.createElement('div');
+    grid.className = 'ach-grid';
+
+    for (const def of ACHIEVEMENTS) {
+      const prog = getAchievementProgress(def, save);
+      const card = document.createElement('div');
+      card.className = prog.unlocked ? 'ach-card ach-card--unlocked' : 'ach-card';
+
+      const iconBox = document.createElement('div');
+      iconBox.className = 'ach-icon';
+      iconBox.textContent = prog.unlocked ? '🏆' : '🔒';
+
+      const aBody = document.createElement('div');
+      aBody.className = 'ach-body';
+
+      const top = document.createElement('div');
+      top.className = 'ach-top';
+      const aTitle = document.createElement('h4');
+      aTitle.className = 'ach-title';
+      aTitle.textContent = def.title;
+      const statusPill = document.createElement('span');
+      statusPill.className = prog.unlocked ? 'pill pill--gold' : 'pill pill--lvl';
+      statusPill.textContent = prog.unlocked ? 'COMPLETADO' : 'EN PROGRESO';
+      top.append(aTitle, statusPill);
+
+      const desc = document.createElement('p');
+      desc.className = 'ach-desc';
+      desc.textContent = def.description;
+
+      const progWrap = document.createElement('div');
+      progWrap.className = 'ach-progress-wrap';
+      const track = document.createElement('div');
+      track.className = 'ach-progress-track';
+      const fill = document.createElement('div');
+      fill.className = 'ach-progress-fill';
+      fill.style.width = `${Math.round(prog.ratio * 100)}%`;
+      track.appendChild(fill);
+
+      const progTxt = document.createElement('span');
+      progTxt.className = 'ach-progress-text';
+      progTxt.textContent = def.statKey === 'maxSurvivalSec'
+        ? `${formatTime(prog.current)} / ${formatTime(prog.target)}`
+        : `${formatInt(prog.current)} / ${formatInt(prog.target)}`;
+
+      progWrap.append(track, progTxt);
+
+      const rewards = document.createElement('div');
+      rewards.className = 'ach-rewards';
+      const rPill = document.createElement('span');
+      rPill.className = prog.unlocked ? 'pill pill--new' : 'pill pill--bonus';
+      rPill.textContent = def.reward.label;
+      rewards.appendChild(rPill);
+
+      if (def.scrapBonus > 0 && def.reward.kind !== 'scrap') {
+        const sPill = document.createElement('span');
+        sPill.className = 'pill pill--gold';
+        sPill.textContent = `+${def.scrapBonus} Chatarra`;
+        rewards.appendChild(sPill);
+      }
+
+      aBody.append(top, desc, progWrap, rewards);
+      card.append(iconBox, aBody);
+      grid.appendChild(card);
+    }
+
+    body.appendChild(grid);
+    panel.appendChild(body);
+
+    const footer = document.createElement('div');
+    footer.className = 'sub-footer';
+    footer.style.justifyContent = 'flex-end';
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'btn btn-primary';
+    closeBtn.setAttribute('data-gp-primary', 'true');
+    closeBtn.setAttribute('data-gp-back', 'true');
+    closeBtn.textContent = 'Volver';
+    closeBtn.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.screen = 'title';
+      this.render();
+    });
     footer.appendChild(closeBtn);
     panel.appendChild(footer);
 

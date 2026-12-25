@@ -1,5 +1,10 @@
 import { getPassiveById, getWeaponById } from '../game/data';
-import type { HudState, PassiveInstance, WeaponInstance } from '../game/types';
+import type {
+  AchievementUnlockNotice,
+  HudState,
+  PassiveInstance,
+  WeaponInstance,
+} from '../game/types';
 import { createPixelImg, formatInt, formatTime, type IconProvider } from './icons';
 
 export type InputHintMode = 'keyboard' | 'touch' | 'gamepad';
@@ -53,6 +58,11 @@ export class HudView {
   private toastEl!: HTMLDivElement;
   private toastTimeout: number | null = null;
   private lastWaveAlert = '';
+
+  private achToastEl!: HTMLDivElement;
+  private achToastQueue: AchievementUnlockNotice[] = [];
+  private achToastTimeout: number | null = null;
+  private achToastActive = false;
 
   private hpWrap!: HTMLDivElement;
   private hpText!: HTMLSpanElement;
@@ -243,6 +253,10 @@ export class HudView {
     this.toastEl = document.createElement('div');
     this.toastEl.className = 'hud-wave-toast hidden';
 
+    // Achievement unlock toast (positioned cleanly top-right, separate from wave alert)
+    this.achToastEl = document.createElement('div');
+    this.achToastEl.className = 'ach-toast hidden';
+
     // Bottom-left subtle HP bar
     this.hpWrap = document.createElement('div');
     this.hpWrap.className = 'hud-hp-wrap';
@@ -270,6 +284,7 @@ export class HudView {
       topRow,
       this.bossWrap,
       this.toastEl,
+      this.achToastEl,
       this.hpWrap,
       this.controlsHintEl
     );
@@ -355,6 +370,58 @@ export class HudView {
     this.lastWaveAlert = '';
     this.toastEl.classList.add('hidden');
     this.toastEl.classList.remove('hud-wave-toast--active');
+  }
+
+  public showAchievementToast(notice: AchievementUnlockNotice): void {
+    this.achToastQueue.push(notice);
+    if (!this.achToastActive) {
+      this.flushAchievementToast();
+    }
+  }
+
+  private flushAchievementToast(): void {
+    const next = this.achToastQueue.shift();
+    if (!next) {
+      this.achToastActive = false;
+      this.achToastEl.classList.add('hidden');
+      this.achToastEl.classList.remove('ach-toast--active');
+      return;
+    }
+    this.achToastActive = true;
+    this.achToastEl.innerHTML = '';
+
+    const icon = document.createElement('div');
+    icon.className = 'ach-toast-icon';
+    icon.textContent = '🏆';
+
+    const content = document.createElement('div');
+    content.className = 'ach-toast-content';
+
+    const kicker = document.createElement('span');
+    kicker.className = 'ach-toast-kicker';
+    kicker.textContent = 'LOGRO DESBLOQUEADO';
+
+    const title = document.createElement('span');
+    title.className = 'ach-toast-title';
+    title.textContent = next.title;
+
+    const reward = document.createElement('span');
+    reward.className = 'ach-toast-reward';
+    reward.textContent = next.scrapBonus > 0
+      ? `${next.rewardText} • +${next.scrapBonus} Chatarra`
+      : next.rewardText;
+
+    content.append(kicker, title, reward);
+    this.achToastEl.append(icon, content);
+
+    this.achToastEl.classList.remove('hidden', 'ach-toast--active');
+    void this.achToastEl.offsetWidth;
+    this.achToastEl.classList.add('ach-toast--active');
+
+    this.achToastTimeout = window.setTimeout(() => {
+      this.achToastTimeout = null;
+      this.flushAchievementToast();
+    }, 4200);
   }
 
   public update(state: HudState): void {
@@ -502,5 +569,11 @@ export class HudView {
 
   public dispose(): void {
     this.clearWaveAlert();
+    if (this.achToastTimeout !== null) {
+      window.clearTimeout(this.achToastTimeout);
+      this.achToastTimeout = null;
+    }
+    this.achToastQueue.length = 0;
+    this.achToastActive = false;
   }
 }

@@ -19,6 +19,7 @@ const MAX_PARTICLES = 400;
 const MAX_DECALS = 260;
 const MAX_BULLETS = 200;
 const MAX_KNIVES = 160;
+const MAX_FLAMES = 160;
 const MAX_ACID = 64;
 const MAX_BLOATERS = 48;
 
@@ -28,9 +29,15 @@ const POOL_FIRE_ZONES = 24;
 const POOL_SAWS = 28;
 const POOL_AURAS = 6;
 const POOL_LIGHTNINGS = 16;
+const POOL_BOOMERANGS = 24;
+const POOL_TURRETS = 16;
+const POOL_RAIL_BEAMS = 16;
+const POOL_GRENADES = 20;
+const POOL_NUKES = 12;
 const POOL_BOSS_RINGS = 6;
 
 const LIGHTNING_HEIGHT = 14;
+const NUKE_LASER_HEIGHT = 18;
 const LIGHTNING_SEGMENTS = 9;
 const PARTICLE_GRAVITY = 14.0;
 
@@ -102,6 +109,59 @@ interface BossRingRig {
   outerMat: THREE.MeshBasicMaterial;
   arcGroup: THREE.Group;
   arcMat: THREE.MeshBasicMaterial;
+}
+
+interface BoomerangRig {
+  group: THREE.Group;
+  spinPivot: THREE.Group;
+  metalMat: THREE.MeshStandardMaterial;
+  edgeMat: THREE.MeshBasicMaterial;
+  auraMat: THREE.MeshBasicMaterial;
+}
+
+interface TurretRig {
+  group: THREE.Group;
+  bodyPivot: THREE.Group;
+  turretHead: THREE.Group;
+  lensMat: THREE.MeshBasicMaterial;
+  haloMat: THREE.MeshBasicMaterial;
+  barrelMat: THREE.MeshStandardMaterial;
+}
+
+interface RailBeamRig {
+  group: THREE.Group;
+  core: THREE.Mesh;
+  glow: THREE.Mesh;
+  coreMat: THREE.MeshBasicMaterial;
+  glowMat: THREE.MeshBasicMaterial;
+  muzzle: THREE.Mesh;
+  impact: THREE.Mesh;
+}
+
+interface GrenadeRig {
+  group: THREE.Group;
+  bodyPivot: THREE.Group;
+  bodyMat: THREE.MeshStandardMaterial;
+  fuseMat: THREE.MeshBasicMaterial;
+  fuseGlow: THREE.Mesh;
+  shadow: THREE.Mesh;
+  shadowMat: THREE.MeshBasicMaterial;
+  targetRing: THREE.Mesh;
+  targetRingMat: THREE.MeshBasicMaterial;
+}
+
+interface NukeRig {
+  group: THREE.Group;
+  laserCore: THREE.Mesh;
+  laserGlow: THREE.Mesh;
+  laserCoreMat: THREE.MeshBasicMaterial;
+  laserGlowMat: THREE.MeshBasicMaterial;
+  dome: THREE.Mesh;
+  domeMat: THREE.MeshBasicMaterial;
+  innerDome: THREE.Mesh;
+  innerDomeMat: THREE.MeshBasicMaterial;
+  ring: THREE.Mesh;
+  ringMat: THREE.MeshBasicMaterial;
 }
 
 interface ParticleMeta {
@@ -261,6 +321,8 @@ export class Vfx3D {
   private readonly bulletGlowMesh: THREE.InstancedMesh;
   private readonly knifeMesh: THREE.InstancedMesh;
   private readonly knifeTrailMesh: THREE.InstancedMesh;
+  private readonly flameMesh: THREE.InstancedMesh;
+  private readonly flameCoreMesh: THREE.InstancedMesh;
   private readonly acidCoreMesh: THREE.InstancedMesh;
   private readonly acidHaloMesh: THREE.InstancedMesh;
   private readonly bloaterRingMesh: THREE.InstancedMesh;
@@ -275,6 +337,11 @@ export class Vfx3D {
   private readonly sawPool: SawRig[] = [];
   private readonly auraPool: AuraRig[] = [];
   private readonly lightningPool: LightningRig[] = [];
+  private readonly boomerangPool: BoomerangRig[] = [];
+  private readonly turretPool: TurretRig[] = [];
+  private readonly railBeamPool: RailBeamRig[] = [];
+  private readonly grenadePool: GrenadeRig[] = [];
+  private readonly nukePool: NukeRig[] = [];
   private readonly bossRingPool: BossRingRig[] = [];
 
   // Per-particle 3D launch state
@@ -291,9 +358,11 @@ export class Vfx3D {
   private readonly upVec = new THREE.Vector3(0, 1, 0);
 
   // Reusable light request buffers
+  private readonly nukeLightList: ProjectileEntity[] = [];
   private readonly lightningLightList: ProjectileEntity[] = [];
   private readonly fireLightList: ProjectileEntity[] = [];
   private readonly bossLightList: EnemyEntity[] = [];
+  private flameLightSample: ProjectileEntity | null = null;
 
   // Color constants
   private readonly colWhite = new THREE.Color(0xffffff);
@@ -325,6 +394,7 @@ export class Vfx3D {
     const bulletGlowGeo = this.trackGeo(new THREE.BoxGeometry(1, 0.2, 0.2));
     const knifeGeo = this.trackGeo(buildKnifeGeometry());
     const knifeTrailGeo = this.trackGeo(new THREE.BoxGeometry(1, 0.04, 0.14));
+    const flamePuffGeo = this.trackGeo(new THREE.IcosahedronGeometry(1, 0));
     const acidGeo = this.trackGeo(new THREE.IcosahedronGeometry(1, 1));
     const unitCircleGeo = this.trackGeo(new THREE.CircleGeometry(1, 18));
     unitCircleGeo.rotateX(-Math.PI * 0.5);
@@ -366,6 +436,39 @@ export class Vfx3D {
     const bossArcGeo = this.trackGeo(new THREE.RingGeometry(1.08, 1.18, 10, 1, 0, Math.PI * 0.34));
     bossArcGeo.rotateX(-Math.PI * 0.5);
 
+    // Expansion geometries
+    const boomRingGeo = this.trackGeo(new THREE.TorusGeometry(0.76, 0.085, 6, 18));
+    boomRingGeo.rotateX(Math.PI * 0.5);
+    const boomBladeGeo = this.trackGeo(new THREE.BoxGeometry(0.52, 0.05, 0.18));
+    const boomEdgeGeo = this.trackGeo(new THREE.RingGeometry(0.68, 1.04, 24));
+    boomEdgeGeo.rotateX(-Math.PI * 0.5);
+
+    const turretChassisGeo = this.trackGeo(new THREE.CylinderGeometry(0.32, 0.38, 0.24, 6));
+    const turretCapGeo = this.trackGeo(new THREE.BoxGeometry(0.38, 0.22, 0.32));
+    const turretBarrelGeo = this.trackGeo(new THREE.CylinderGeometry(0.055, 0.065, 0.52, 6));
+    turretBarrelGeo.rotateZ(-Math.PI * 0.5);
+    const turretFinGeo = this.trackGeo(new THREE.BoxGeometry(0.28, 0.06, 0.68));
+    const turretLensGeo = this.trackGeo(new THREE.SphereGeometry(0.095, 8, 8));
+    const turretHaloGeo = this.trackGeo(new THREE.RingGeometry(0.32, 0.44, 18));
+    turretHaloGeo.rotateX(-Math.PI * 0.5);
+
+    const railCylGeo = this.trackGeo(new THREE.CylinderGeometry(1, 1, 1, 8, 1, true));
+    railCylGeo.rotateZ(-Math.PI * 0.5);
+    const railFlareGeo = this.trackGeo(new THREE.SphereGeometry(1, 10, 8));
+
+    const grenadeBodyGeo = this.trackGeo(new THREE.CylinderGeometry(0.16, 0.16, 0.32, 8));
+    const grenadeCollarGeo = this.trackGeo(new THREE.CylinderGeometry(0.11, 0.13, 0.1, 8));
+    const grenadeSpoonGeo = this.trackGeo(new THREE.BoxGeometry(0.06, 0.24, 0.08));
+    const grenadeFuseGeo = this.trackGeo(new THREE.SphereGeometry(0.075, 8, 8));
+    const grenadeTargetGeo = this.trackGeo(new THREE.RingGeometry(0.86, 1.0, 28));
+    grenadeTargetGeo.rotateX(-Math.PI * 0.5);
+
+    const nukeLaserGeo = this.trackGeo(new THREE.CylinderGeometry(1, 1, NUKE_LASER_HEIGHT, 10, 1, true));
+    nukeLaserGeo.translate(0, NUKE_LASER_HEIGHT * 0.5, 0);
+    const nukeDomeGeo = this.trackGeo(new THREE.SphereGeometry(1, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.5));
+    const nukeRingGeo = this.trackGeo(new THREE.RingGeometry(0.82, 1.02, 36));
+    nukeRingGeo.rotateX(-Math.PI * 0.5);
+
     // --- Instanced meshes ---
     const bulletCoreMat = this.trackMat(new THREE.MeshBasicMaterial({
       color: 0xffffff,
@@ -406,6 +509,26 @@ export class Vfx3D {
     configureDynamicInstanced(this.knifeMesh, MAX_KNIVES);
     configureDynamicInstanced(this.knifeTrailMesh, MAX_KNIVES);
     this.root.add(this.knifeTrailMesh, this.knifeMesh);
+
+    const flameMat = this.trackMat(new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }));
+    const flameCoreMat = this.trackMat(new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }));
+    this.flameMesh = new THREE.InstancedMesh(flamePuffGeo, flameMat, MAX_FLAMES);
+    this.flameCoreMesh = new THREE.InstancedMesh(flamePuffGeo, flameCoreMat, MAX_FLAMES);
+    configureDynamicInstanced(this.flameMesh, MAX_FLAMES);
+    configureDynamicInstanced(this.flameCoreMesh, MAX_FLAMES);
+    this.root.add(this.flameMesh, this.flameCoreMesh);
 
     const acidCoreMat = this.trackMat(new THREE.MeshBasicMaterial({
       color: 0xffffff,
@@ -789,6 +912,263 @@ export class Vfx3D {
       this.root.add(group);
       this.bossRingPool.push({ group, innerMat, outerRing, outerMat, arcGroup, arcMat });
     }
+
+    // --- Expansion pooled rigs ---
+    for (let i = 0; i < POOL_BOOMERANGS; i++) {
+      const group = new THREE.Group();
+      group.visible = false;
+      const spinPivot = new THREE.Group();
+      const metalMat = this.trackMat(new THREE.MeshStandardMaterial({
+        color: 0xe2e8f0,
+        metalness: 0.88,
+        roughness: 0.2,
+        emissive: 0x000000,
+        emissiveIntensity: 0,
+      }));
+      const rim = new THREE.Mesh(boomRingGeo, metalMat);
+      spinPivot.add(rim);
+      for (let b = 0; b < 3; b++) {
+        const blade = new THREE.Mesh(boomBladeGeo, metalMat);
+        const a = (b / 3) * Math.PI * 2;
+        blade.position.set(Math.cos(a) * 0.82, 0, Math.sin(a) * 0.82);
+        blade.rotation.y = -a + 0.55;
+        spinPivot.add(blade);
+      }
+      const edgeMat = this.trackMat(new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }));
+      const edge = new THREE.Mesh(boomEdgeGeo, edgeMat);
+      edge.position.y = 0.02;
+      const auraMat = this.trackMat(new THREE.MeshBasicMaterial({
+        color: 0xa855f7,
+        transparent: true,
+        opacity: 0.35,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }));
+      const aura = new THREE.Mesh(boomEdgeGeo, auraMat);
+      aura.scale.setScalar(1.25);
+      aura.position.y = -0.02;
+      spinPivot.add(edge, aura);
+      spinPivot.frustumCulled = false;
+      group.add(spinPivot);
+      this.root.add(group);
+      this.boomerangPool.push({ group, spinPivot, metalMat, edgeMat, auraMat });
+    }
+
+    const turretShadowMat = this.trackMat(new THREE.MeshBasicMaterial({
+      color: 0x000000,
+      transparent: true,
+      opacity: 0.3,
+      depthWrite: false,
+    }));
+    const turretDarkMat = this.trackMat(new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      metalness: 0.65,
+      roughness: 0.4,
+    }));
+    for (let i = 0; i < POOL_TURRETS; i++) {
+      const group = new THREE.Group();
+      group.visible = false;
+      const bodyPivot = new THREE.Group();
+      const chassis = new THREE.Mesh(turretChassisGeo, turretDarkMat);
+      const fins = new THREE.Mesh(turretFinGeo, turretDarkMat);
+      fins.position.y = -0.02;
+
+      const turretHead = new THREE.Group();
+      const barrelMat = this.trackMat(new THREE.MeshStandardMaterial({
+        color: 0x94a3b8,
+        metalness: 0.85,
+        roughness: 0.25,
+        emissive: 0x000000,
+        emissiveIntensity: 0,
+      }));
+      const cap = new THREE.Mesh(turretCapGeo, turretDarkMat);
+      cap.position.y = 0.14;
+      const barrel = new THREE.Mesh(turretBarrelGeo, barrelMat);
+      barrel.position.set(0.32, 0.12, 0);
+      const lensMat = this.trackMat(new THREE.MeshBasicMaterial({ color: 0xf59e0b }));
+      const lens = new THREE.Mesh(turretLensGeo, lensMat);
+      lens.position.set(0.2, 0.19, 0);
+      turretHead.add(cap, barrel, lens);
+
+      const haloMat = this.trackMat(new THREE.MeshBasicMaterial({
+        color: 0xf59e0b,
+        transparent: true,
+        opacity: 0.58,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }));
+      const halo = new THREE.Mesh(turretHaloGeo, haloMat);
+      halo.position.y = -0.18;
+
+      bodyPivot.add(chassis, fins, turretHead, halo);
+      bodyPivot.frustumCulled = false;
+
+      const shadow = new THREE.Mesh(shadowGeo, turretShadowMat);
+      shadow.position.y = 0.03;
+      shadow.scale.setScalar(1.2);
+      bodyPivot.position.y = 1.25;
+      group.add(bodyPivot, shadow);
+      this.root.add(group);
+      this.turretPool.push({ group, bodyPivot, turretHead, lensMat, haloMat, barrelMat });
+    }
+
+    for (let i = 0; i < POOL_RAIL_BEAMS; i++) {
+      const group = new THREE.Group();
+      group.visible = false;
+      const coreMat = this.trackMat(new THREE.MeshBasicMaterial({
+        color: 0xf0f9ff,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }));
+      const glowMat = this.trackMat(new THREE.MeshBasicMaterial({
+        color: 0x22d3ee,
+        transparent: true,
+        opacity: 0.62,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }));
+      const core = new THREE.Mesh(railCylGeo, coreMat);
+      const glow = new THREE.Mesh(railCylGeo, glowMat);
+      const muzzle = new THREE.Mesh(railFlareGeo, coreMat);
+      const impact = new THREE.Mesh(railFlareGeo, glowMat);
+      core.frustumCulled = false;
+      glow.frustumCulled = false;
+      group.add(glow, core, muzzle, impact);
+      this.root.add(group);
+      this.railBeamPool.push({ group, core, glow, coreMat, glowMat, muzzle, impact });
+    }
+
+    const grenadeCapMat = this.trackMat(new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      metalness: 0.72,
+      roughness: 0.38,
+    }));
+    for (let i = 0; i < POOL_GRENADES; i++) {
+      const group = new THREE.Group();
+      group.visible = false;
+      const bodyPivot = new THREE.Group();
+      const bodyMat = this.trackMat(new THREE.MeshStandardMaterial({
+        color: 0x3f6212,
+        roughness: 0.55,
+        metalness: 0.25,
+      }));
+      const body = new THREE.Mesh(grenadeBodyGeo, bodyMat);
+      const collar = new THREE.Mesh(grenadeCollarGeo, grenadeCapMat);
+      collar.position.y = 0.2;
+      const spoon = new THREE.Mesh(grenadeSpoonGeo, grenadeCapMat);
+      spoon.position.set(0.16, 0.08, 0);
+      spoon.rotation.z = -0.25;
+      const fuseMat = this.trackMat(new THREE.MeshBasicMaterial({
+        color: 0xef4444,
+        blending: THREE.AdditiveBlending,
+        transparent: true,
+        opacity: 0.95,
+      }));
+      const fuseGlow = new THREE.Mesh(grenadeFuseGeo, fuseMat);
+      fuseGlow.position.y = 0.28;
+      bodyPivot.add(body, collar, spoon, fuseGlow);
+      bodyPivot.frustumCulled = false;
+
+      const shadowMat = this.trackMat(new THREE.MeshBasicMaterial({
+        color: 0x000000,
+        transparent: true,
+        opacity: 0.34,
+        depthWrite: false,
+      }));
+      const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+      shadow.position.y = 0.03;
+
+      const targetRingMat = this.trackMat(new THREE.MeshBasicMaterial({
+        color: 0xef4444,
+        transparent: true,
+        opacity: 0.5,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }));
+      const targetRing = new THREE.Mesh(grenadeTargetGeo, targetRingMat);
+      targetRing.position.y = 0.04;
+      targetRing.visible = false;
+
+      group.add(bodyPivot, shadow, targetRing);
+      this.root.add(group);
+      this.grenadePool.push({ group, bodyPivot, bodyMat, fuseMat, fuseGlow, shadow, shadowMat, targetRing, targetRingMat });
+    }
+
+    for (let i = 0; i < POOL_NUKES; i++) {
+      const group = new THREE.Group();
+      group.visible = false;
+      const laserCoreMat = this.trackMat(new THREE.MeshBasicMaterial({
+        color: 0xfecaca,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }));
+      const laserGlowMat = this.trackMat(new THREE.MeshBasicMaterial({
+        color: 0xef4444,
+        transparent: true,
+        opacity: 0.55,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }));
+      const laserCore = new THREE.Mesh(nukeLaserGeo, laserCoreMat);
+      const laserGlow = new THREE.Mesh(nukeLaserGeo, laserGlowMat);
+      laserCore.frustumCulled = false;
+      laserGlow.frustumCulled = false;
+
+      const domeMat = this.trackMat(new THREE.MeshBasicMaterial({
+        color: 0xf97316,
+        transparent: true,
+        opacity: 0.42,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }));
+      const dome = new THREE.Mesh(nukeDomeGeo, domeMat);
+      dome.frustumCulled = false;
+
+      const innerDomeMat = this.trackMat(new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0.68,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }));
+      const innerDome = new THREE.Mesh(nukeDomeGeo, innerDomeMat);
+      innerDome.frustumCulled = false;
+
+      const ringMat = this.trackMat(new THREE.MeshBasicMaterial({
+        color: 0xfbbf24,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }));
+      const ring = new THREE.Mesh(nukeRingGeo, ringMat);
+      ring.position.y = 0.08;
+
+      group.add(laserGlow, laserCore, dome, innerDome, ring);
+      this.root.add(group);
+      this.nukePool.push({ group, laserCore, laserGlow, laserCoreMat, laserGlowMat, dome, domeMat, innerDome, innerDomeMat, ring, ringMat });
+    }
   }
 
   private trackGeo<T extends THREE.BufferGeometry>(geo: T): T {
@@ -805,16 +1185,24 @@ export class Vfx3D {
     let slashCount = 0;
     let bulletCount = 0;
     let knifeCount = 0;
+    let flameCount = 0;
     let acidCount = 0;
     let molotovCount = 0;
     let fireCount = 0;
     let sawCount = 0;
     let auraCount = 0;
     let lightningCount = 0;
+    let boomerangCount = 0;
+    let turretCount = 0;
+    let railBeamCount = 0;
+    let grenadeCount = 0;
+    let nukeCount = 0;
 
+    this.nukeLightList.length = 0;
     this.lightningLightList.length = 0;
     this.fireLightList.length = 0;
     this.bossLightList.length = 0;
+    this.flameLightSample = null;
 
     const projectiles = state.projectiles;
     for (let i = 0; i < projectiles.length; i++) {
@@ -877,6 +1265,46 @@ export class Vfx3D {
           }
           break;
         }
+        case 'flame': {
+          if (flameCount < MAX_FLAMES) {
+            this.writeFlameInstance(flameCount++, p, elapsedSec);
+          }
+          if (!this.flameLightSample) {
+            this.flameLightSample = p;
+          }
+          break;
+        }
+        case 'boomerang': {
+          if (boomerangCount < POOL_BOOMERANGS) {
+            this.updateBoomerang(this.boomerangPool[boomerangCount++], p, elapsedSec);
+          }
+          break;
+        }
+        case 'turret_drone': {
+          if (turretCount < POOL_TURRETS) {
+            this.updateTurret(this.turretPool[turretCount++], p, elapsedSec);
+          }
+          break;
+        }
+        case 'rail_beam': {
+          if (railBeamCount < POOL_RAIL_BEAMS) {
+            this.updateRailBeam(this.railBeamPool[railBeamCount++], p);
+          }
+          break;
+        }
+        case 'grenade': {
+          if (grenadeCount < POOL_GRENADES) {
+            this.updateGrenade(this.grenadePool[grenadeCount++], p, elapsedSec);
+          }
+          break;
+        }
+        case 'nuke_strike': {
+          if (nukeCount < POOL_NUKES) {
+            this.updateNukeStrike(this.nukePool[nukeCount++], p, elapsedSec);
+          }
+          this.nukeLightList.push(p);
+          break;
+        }
       }
     }
 
@@ -887,12 +1315,19 @@ export class Vfx3D {
     for (let i = sawCount; i < POOL_SAWS; i++) this.sawPool[i].group.visible = false;
     for (let i = auraCount; i < POOL_AURAS; i++) this.auraPool[i].group.visible = false;
     for (let i = lightningCount; i < POOL_LIGHTNINGS; i++) this.lightningPool[i].group.visible = false;
+    for (let i = boomerangCount; i < POOL_BOOMERANGS; i++) this.boomerangPool[i].group.visible = false;
+    for (let i = turretCount; i < POOL_TURRETS; i++) this.turretPool[i].group.visible = false;
+    for (let i = railBeamCount; i < POOL_RAIL_BEAMS; i++) this.railBeamPool[i].group.visible = false;
+    for (let i = grenadeCount; i < POOL_GRENADES; i++) this.grenadePool[i].group.visible = false;
+    for (let i = nukeCount; i < POOL_NUKES; i++) this.nukePool[i].group.visible = false;
 
     // Finalize projectile InstancedMeshes
     this.finalizeInstanced(this.bulletCoreMesh, bulletCount, true);
     this.finalizeInstanced(this.bulletGlowMesh, bulletCount, true);
     this.finalizeInstanced(this.knifeMesh, knifeCount, true);
     this.finalizeInstanced(this.knifeTrailMesh, knifeCount, true);
+    this.finalizeInstanced(this.flameMesh, flameCount, true);
+    this.finalizeInstanced(this.flameCoreMesh, flameCount, true);
     this.finalizeInstanced(this.acidCoreMesh, acidCount, true);
     this.finalizeInstanced(this.acidHaloMesh, acidCount, true);
 
@@ -1262,6 +1697,184 @@ export class Vfx3D {
     this.acidHaloMesh.setColorAt(idx, this.colAcidHalo);
   }
 
+  // --- Expansion weapon VFX updaters ---
+
+  private writeFlameInstance(idx: number, p: ProjectileEntity, elapsedSec: number): void {
+    const isHell = p.weaponId === 'hellstorm_jet';
+    const ratio = Math.max(0, Math.min(1, p.life / Math.max(0.01, p.maxLife)));
+    const progress = 1 - ratio;
+    const baseR = Math.max(0.26, p.radius * WORLD_SCALE);
+    const puffR = baseR * (0.58 + progress * 0.85) * (0.9 + Math.sin(elapsedSec * 22 + p.uid) * 0.12);
+
+    this.tmpPos.set(
+      toWorldX(p.x),
+      0.7 + progress * 0.48 + Math.sin(elapsedSec * 16 + p.uid) * 0.06,
+      toWorldZ(p.y)
+    );
+    this.tmpEuler.set(elapsedSec * 5 + p.uid, elapsedSec * 7 + p.uid * 0.7, elapsedSec * 3);
+    this.tmpQuat.setFromEuler(this.tmpEuler);
+
+    // Outer billowing flame puff
+    this.tmpScale.set(puffR * 1.15, puffR * (0.92 + progress * 0.25), puffR);
+    this.tmpMat.compose(this.tmpPos, this.tmpQuat, this.tmpScale);
+    this.flameMesh.setMatrixAt(idx, this.tmpMat);
+    if (isHell) {
+      this.tmpColor.copy(progress < 0.35 ? this.colNapalmMid : this.colFireOuter);
+    } else {
+      this.tmpColor.copy(progress < 0.3 ? this.colFireMid : progress < 0.7 ? this.colFireOuter : this.colSlashBlood);
+    }
+    this.flameMesh.setColorAt(idx, this.tmpColor);
+
+    // Bright incandescent inner core
+    this.tmpScale.setScalar(puffR * Math.max(0.15, 0.72 * ratio));
+    this.tmpMat.compose(this.tmpPos, this.tmpQuat, this.tmpScale);
+    this.flameCoreMesh.setMatrixAt(idx, this.tmpMat);
+    this.flameCoreMesh.setColorAt(idx, isHell ? this.colNapalmCore : this.colFireCore);
+  }
+
+  private updateBoomerang(rig: BoomerangRig, p: ProjectileEntity, elapsedSec: number): void {
+    const isVortex = p.weaponId === 'vortex_glaive';
+    const r = Math.max(0.55, p.radius * WORLD_SCALE);
+    const hover = Math.sin(elapsedSec * 11 + p.uid) * 0.05;
+
+    rig.group.visible = true;
+    rig.group.position.set(toWorldX(p.x), 0.85 + hover, toWorldZ(p.y));
+    rig.group.scale.setScalar(r);
+
+    rig.spinPivot.rotation.y = elapsedSec * (isVortex ? 22 : 16) + p.uid;
+    rig.metalMat.color.setHex(isVortex ? 0xe0f2fe : 0xe2e8f0);
+    rig.metalMat.emissive.setHex(isVortex ? 0x0284c7 : 0x475569);
+    rig.metalMat.emissiveIntensity = isVortex ? 0.65 : 0.2;
+
+    rig.edgeMat.color.setHex(isVortex ? 0x38bdf8 : 0xfacc15);
+    rig.edgeMat.opacity = isVortex ? 0.85 : 0.62;
+    rig.auraMat.color.setHex(isVortex ? 0xa855f7 : 0x84cc16);
+    rig.auraMat.opacity = isVortex ? 0.45 + Math.sin(elapsedSec * 18 + p.uid) * 0.14 : 0.22;
+  }
+
+  private updateTurret(rig: TurretRig, p: ProjectileEntity, elapsedSec: number): void {
+    const isRail = p.weaponId === 'railgun_drone';
+    const hover = Math.sin(elapsedSec * 4.5 + p.uid) * 0.1;
+
+    rig.group.visible = true;
+    rig.group.position.set(toWorldX(p.x), 0, toWorldZ(p.y));
+    rig.bodyPivot.position.y = 1.25 + hover;
+    rig.group.scale.setScalar(isRail ? 1.18 : 1.0);
+
+    rig.turretHead.rotation.y = -p.angle;
+    rig.bodyPivot.rotation.z = Math.sin(elapsedSec * 2.5 + p.uid) * 0.06;
+
+    const accent = isRail ? 0x22d3ee : 0xf59e0b;
+    rig.lensMat.color.setHex(accent);
+    rig.haloMat.color.setHex(accent);
+    rig.haloMat.opacity = 0.48 + Math.sin(elapsedSec * 10 + p.uid) * 0.16;
+    rig.barrelMat.emissive.setHex(isRail ? 0x0891b2 : 0x78350f);
+    rig.barrelMat.emissiveIntensity = isRail ? 0.65 : 0.25;
+  }
+
+  private updateRailBeam(rig: RailBeamRig, p: ProjectileEntity): void {
+    const ratio = Math.max(0, Math.min(1, p.life / Math.max(0.01, p.maxLife)));
+    const sx = toWorldX(p.x);
+    const sz = toWorldZ(p.y);
+    let ex: number;
+    let ez: number;
+    if (p.targetX !== undefined && p.targetY !== undefined) {
+      ex = toWorldX(p.targetX);
+      ez = toWorldZ(p.targetY);
+    } else {
+      const fallbackLen = Math.max(4.5, p.radius * WORLD_SCALE * 3.0);
+      ex = sx + Math.cos(p.angle) * fallbackLen;
+      ez = sz + Math.sin(p.angle) * fallbackLen;
+    }
+
+    const dx = ex - sx;
+    const dz = ez - sz;
+    const len = Math.max(0.4, Math.hypot(dx, dz));
+    const yaw = -Math.atan2(dz, dx);
+
+    rig.group.visible = true;
+    rig.group.position.set((sx + ex) * 0.5, 1.05, (sz + ez) * 0.5);
+    rig.group.rotation.set(0, yaw, 0);
+
+    const coreR = Math.max(0.03, 0.11 * ratio);
+    const glowR = Math.max(0.08, 0.28 * ratio);
+    rig.core.scale.set(len, coreR, coreR);
+    rig.glow.scale.set(len, glowR, glowR);
+    rig.coreMat.opacity = Math.min(1, ratio * 1.45);
+    rig.glowMat.opacity = ratio * 0.72;
+
+    rig.muzzle.position.set(-len * 0.5, 0, 0);
+    rig.muzzle.scale.setScalar(Math.max(0.08, 0.26 * ratio));
+    rig.impact.position.set(len * 0.5, 0, 0);
+    rig.impact.scale.setScalar(Math.max(0.12, 0.42 * ratio));
+  }
+
+  private updateGrenade(rig: GrenadeRig, p: ProjectileEntity, elapsedSec: number): void {
+    const isNuke = p.weaponId === 'orbital_nuke';
+    const progress = 1 - Math.max(0, Math.min(1, p.life / Math.max(0.01, p.maxLife)));
+    const arcY = 0.65 + 4.8 * Math.sin(progress * Math.PI);
+    const wx = toWorldX(p.x);
+    const wz = toWorldZ(p.y);
+
+    rig.group.visible = true;
+    rig.group.position.set(wx, 0, wz);
+    rig.bodyPivot.position.y = arcY;
+    rig.bodyPivot.rotation.set(elapsedSec * 11 + p.uid, elapsedSec * 5 + p.uid, elapsedSec * 9);
+
+    rig.bodyMat.color.setHex(isNuke ? 0x1e293b : 0x3f6212);
+    const blink = Math.sin(elapsedSec * 30 + p.uid) > 0;
+    rig.fuseMat.color.setHex(blink ? 0xff3333 : 0x7f1d1d);
+    rig.fuseGlow.scale.setScalar(blink ? 1.45 : 0.85);
+
+    const shadowScale = 1.15 - 0.55 * Math.sin(progress * Math.PI);
+    rig.shadow.scale.setScalar(shadowScale);
+    rig.shadowMat.opacity = 0.34 - 0.14 * Math.sin(progress * Math.PI);
+
+    if (p.targetX !== undefined && p.targetY !== undefined) {
+      rig.targetRing.visible = true;
+      rig.targetRing.position.set(toWorldX(p.targetX) - wx, 0.04, toWorldZ(p.targetY) - wz);
+      const tScale = (isNuke ? 2.6 : 1.6) * (0.85 + Math.sin(elapsedSec * 16 + p.uid) * 0.12);
+      rig.targetRing.scale.setScalar(tScale);
+      rig.targetRingMat.color.setHex(isNuke ? 0xf97316 : 0xef4444);
+      rig.targetRingMat.opacity = 0.42 + (blink ? 0.25 : 0);
+    } else {
+      rig.targetRing.visible = false;
+    }
+  }
+
+  private updateNukeStrike(rig: NukeRig, p: ProjectileEntity, elapsedSec: number): void {
+    const ratio = Math.max(0, Math.min(1, p.life / Math.max(0.01, p.maxLife)));
+    const progress = 1 - ratio;
+    const r = Math.max(2.2, p.radius * WORLD_SCALE);
+
+    rig.group.visible = true;
+    rig.group.position.set(toWorldX(p.x), 0, toWorldZ(p.y));
+
+    // Dramatic vertical red targeting laser (strongest early, fades sharply)
+    const laserR = Math.max(0.06, 0.34 * (1 - progress * 0.72));
+    rig.laserCore.scale.set(laserR * 0.45, 1, laserR * 0.45);
+    rig.laserGlow.scale.set(laserR * (1.2 + Math.sin(elapsedSec * 36) * 0.15), 1, laserR * (1.2 + Math.sin(elapsedSec * 36) * 0.15));
+    rig.laserCoreMat.opacity = Math.min(1, ratio * 1.6);
+    rig.laserGlowMat.opacity = ratio * 0.7;
+
+    // Expanding glowing amber/white shockwave hemisphere dome
+    const domeScale = r * (0.18 + Math.pow(progress, 0.58) * 0.96);
+    rig.dome.scale.set(domeScale, domeScale * 0.78, domeScale);
+    rig.domeMat.color.setHex(progress < 0.28 ? 0xfef08a : 0xf97316);
+    rig.domeMat.opacity = ratio * 0.52;
+
+    const innerScale = domeScale * 0.62;
+    rig.innerDome.scale.set(innerScale, innerScale * 0.88, innerScale);
+    rig.innerDomeMat.color.setHex(0xffffff);
+    rig.innerDomeMat.opacity = Math.max(0, (ratio - 0.15) * 0.9);
+
+    // Expanding ground shockwave ring
+    const ringScale = r * (0.28 + progress * 1.05);
+    rig.ring.scale.setScalar(ringScale);
+    rig.ringMat.color.setHex(progress < 0.4 ? 0xfef08a : 0xf97316);
+    rig.ringMat.opacity = ratio * 0.95;
+  }
+
   // --- Enemy warning rings ---
 
   private updateEnemyWarnings(enemies: EnemyEntity[], elapsedSec: number): void {
@@ -1412,7 +2025,22 @@ export class Vfx3D {
     let used = 0;
     const maxBudget = 5;
 
-    // 1. Lightning strikes (dramatic electric-cyan flash!)
+    // 1. Orbital nuke strikes (massive amber-white flash!)
+    for (let i = 0; i < this.nukeLightList.length && used < maxBudget; i++) {
+      const p = this.nukeLightList[i];
+      const ratio = Math.max(0, Math.min(1, p.life / Math.max(0.01, p.maxLife)));
+      lights.allocateActionLight(
+        toWorldX(p.x),
+        3.2,
+        toWorldZ(p.y),
+        0xfbbf24,
+        14 * ratio,
+        22
+      );
+      used++;
+    }
+
+    // 2. Lightning strikes (dramatic electric-cyan flash!)
     for (let i = 0; i < this.lightningLightList.length && used < maxBudget; i++) {
       const p = this.lightningLightList[i];
       const ratio = Math.max(0, Math.min(1, p.life / Math.max(0.01, p.maxLife)));
@@ -1428,7 +2056,7 @@ export class Vfx3D {
       used++;
     }
 
-    // 2. Fire zones (Molotov amber / Napalm cyan inferno)
+    // 3. Fire zones (Molotov amber / Napalm cyan inferno)
     for (let i = 0; i < this.fireLightList.length && used < maxBudget; i++) {
       const p = this.fireLightList[i];
       const fade = Math.min(1, Math.max(0, p.life / 0.45));
@@ -1445,7 +2073,23 @@ export class Vfx3D {
       used++;
     }
 
-    // 3. Active bosses aura light
+    // 4. Flamethrower lead puff glow
+    if (this.flameLightSample && used < maxBudget) {
+      const p = this.flameLightSample;
+      const isHell = p.weaponId === 'hellstorm_jet';
+      const flicker = 0.85 + Math.sin(elapsedSec * 24 + p.uid) * 0.2;
+      lights.allocateActionLight(
+        toWorldX(p.x),
+        1.1,
+        toWorldZ(p.y),
+        isHell ? 0x38bdf8 : 0xf97316,
+        (isHell ? 5.2 : 4.2) * flicker,
+        9.0
+      );
+      used++;
+    }
+
+    // 5. Active bosses aura light
     for (let i = 0; i < this.bossLightList.length && used < maxBudget; i++) {
       const e = this.bossLightList[i];
       const isApex = e.type === 'patient_zero';

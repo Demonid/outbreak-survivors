@@ -1,6 +1,8 @@
 import type {
+  AchievementUnlockNotice,
   CharacterId,
   ChestReward,
+  DifficultyId,
   GamePhase,
   HudState,
   LevelUpOption,
@@ -21,7 +23,7 @@ export type { InputHintMode } from './hud';
 export type { IconProvider } from './icons';
 
 export interface UIManagerCallbacks {
-  onStartRun: (characterId: CharacterId, stageId: StageId) => void;
+  onStartRun: (characterId: CharacterId, stageId: StageId, difficultyId: DifficultyId) => void;
   onUnlockCharacter: (characterId: CharacterId) => void;
   onBuyUpgrade: (upgradeId: UpgradeId) => void;
   onRefundAll: () => void;
@@ -90,7 +92,7 @@ export class UIManager {
     });
 
     this.menus = new MenusView(icons, {
-      onStartRun: (charId, stageId) => this.callbacks.onStartRun(charId, stageId),
+      onStartRun: (charId, stageId, diffId) => this.callbacks.onStartRun(charId, stageId, diffId),
       onUnlockCharacter: (charId) => this.callbacks.onUnlockCharacter(charId),
       onBuyUpgrade: (upId) => this.callbacks.onBuyUpgrade(upId),
       onRefundAll: () => this.callbacks.onRefundAll(),
@@ -182,6 +184,10 @@ export class UIManager {
     this.hud.showWaveAlert(text);
   }
 
+  public showAchievementToast(notice: AchievementUnlockNotice): void {
+    this.hud.showAchievementToast(notice);
+  }
+
   public showLevelUp(options: LevelUpOption[], rerollsLeft: number): void {
     this.phase = 'levelup';
     this.menus.hide();
@@ -220,6 +226,10 @@ export class UIManager {
 
   public getSelectedStage(): StageId {
     return this.menus.getSelectedStage();
+  }
+
+  public getSelectedDifficulty(): DifficultyId {
+    return this.menus.getSelectedDifficulty();
   }
 
   public setInputHintMode(mode: InputHintMode, controllerLabel?: string): void {

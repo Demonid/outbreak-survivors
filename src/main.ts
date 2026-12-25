@@ -1,10 +1,12 @@
 import './styles/main.css';
 
 import { SoundEngine } from './audio/soundEngine';
+import { evaluateAchievements } from './game/data/achievements';
 import { getCharacterById } from './game/data/characters';
 import { getUpgradeById, getUpgradeCost } from './game/data/upgrades';
 import { GameEngine } from './game/engine/gameEngine';
 import {
+  applyAchievements,
   buyUpgrade,
   loadSave,
   recordRunResult,
@@ -13,7 +15,10 @@ import {
   unlockCharacter,
 } from './game/storage';
 import type {
+  AchievementId,
+  AchievementUnlockNotice,
   CharacterId,
+  DifficultyId,
   GamePhase,
   RenderState,
   SaveData,
@@ -46,6 +51,22 @@ function bootstrap(): void {
   }
 
   let save: SaveData = loadSave();
+
+  // Retroactively unlock achievements earned by existing saves on startup
+  {
+    const retro = evaluateAchievements(save);
+    if (retro.newlyUnlocked.length > 0) {
+      save = applyAchievements(
+        save,
+        retro.newlyUnlocked.map((n) => n.id),
+        retro.bonusScrap,
+        retro.freeCharacters
+      );
+    }
+  }
+
+  let runUnlockedNotices: AchievementUnlockNotice[] = [];
+  const runUnlockedIds = new Set<AchievementId>();
 
   const android = new AndroidPlatform();
   android.registerServiceWorker();
@@ -249,23 +270,61 @@ function bootstrap(): void {
         scrapEarned: summary.scrapEarned,
         victory: summary.victory,
         newlyUnlocked: summary.unlockedCharacters,
+        bossesKilled: summary.bossesKilled,
+        chestsOpened: summary.chestsOpened,
+        evolutionsCount: summary.evolutionsCount,
+        maxLevelReached: summary.level,
+        maxWeaponLevelReached: summary.maxWeaponLevel,
       });
       save = updatedSave;
+
+      const evalRes = evaluateAchievements(save);
+      if (evalRes.newlyUnlocked.length > 0) {
+        save = applyAchievements(
+          save,
+          evalRes.newlyUnlocked.map((n) => n.id),
+          evalRes.bonusScrap,
+          evalRes.freeCharacters
+        );
+        for (const notice of evalRes.newlyUnlocked) {
+          if (!runUnlockedIds.has(notice.id)) {
+            runUnlockedIds.add(notice.id);
+            runUnlockedNotices.push(notice);
+          }
+        }
+      }
+
       ui.setSaveData(save);
       ui.showGameOver({
         ...summary,
         newRecord: summary.newRecord || newRecord,
+        newlyUnlockedAchievements: [...runUnlockedNotices],
       });
     },
     onPlaySfx: playSfxByName,
     onWaveAlert: (text) => ui.showWaveAlert(text),
+    onAchievementUnlocked: (notice) => {
+      if (!save.unlockedAchievements.includes(notice.id)) {
+        save = applyAchievements(save, [notice.id], notice.scrapBonus);
+        ui.setSaveData(save);
+      }
+      if (!runUnlockedIds.has(notice.id)) {
+        runUnlockedIds.add(notice.id);
+        runUnlockedNotices.push(notice);
+      }
+      sound.playEvolution();
+      haptics.pulse('levelup');
+      ui.showAchievementToast(notice);
+    },
   });
 
   ui = new UIManager(uiRoot, atlas, {
-    onStartRun: (characterId: CharacterId, stageId: StageId) => {
+    onStartRun: (characterId: CharacterId, stageId: StageId, difficultyId?: DifficultyId) => {
+      runUnlockedNotices = [];
+      runUnlockedIds.clear();
       sound.unlock();
       sound.playUiClick();
-      engine.startRun(characterId, stageId, save);
+      engine.startRun(characterId, stageId, save, difficultyId ?? ui.getSelectedDifficulty());
     },
     onUnlockCharacter: (characterId: CharacterId) => {
       sound.unlock();
@@ -318,6 +377,8 @@ function bootstrap(): void {
     onPause: () => engine.pause(),
     onResume: () => engine.resume(),
     onRestart: () => {
+      runUnlockedNotices = [];
+      runUnlockedIds.clear();
       sound.unlock();
       sound.playUiClick();
       engine.restart();
@@ -634,7 +695,10 @@ function bootstrap(): void {
           stageId,
           elapsedSec: now / 1000,
           cameraX: (now / 1000) * 28,
-          cameraY: stageId === 'hospital' ? Math.sin((now / 1000) * 0.25) * 35 : (now / 1000) * 10,
+          cameraY:
+            stageId === 'hospital' || stageId === 'subway' || stageId === 'biolab'
+              ? Math.sin((now / 1000) * 0.25) * 35
+              : (now / 1000) * 10,
         });
       }
     } else {

@@ -45,6 +45,24 @@ interface PendingLightning {
   color: string;
 }
 
+interface PendingNuke {
+  delay: number;
+  x: number;
+  y: number;
+  radius: number;
+  damage: number;
+  knockback: number;
+  weapon: WeaponInstance;
+  color: string;
+}
+
+interface BoomerangMeta {
+  age: number;
+  returned: boolean;
+  returnSpeed: number;
+  rehitTimer: number;
+}
+
 const DEFAULT_BASE_COLORS: Record<string, string> = {
   machete: '#e2e8f0',
   bloodsaw: '#ef4444',
@@ -62,6 +80,14 @@ const DEFAULT_BASE_COLORS: Record<string, string> = {
   emp_storm: '#38bdf8',
   shotgun: '#fbbf24',
   shrapnel_cannon: '#f97316',
+  flamethrower: '#f97316',
+  hellstorm_jet: '#38bdf8',
+  boomerang: '#cbd5e1',
+  vortex_glaive: '#a855f7',
+  turret: '#f59e0b',
+  railgun_drone: '#22d3ee',
+  grenade: '#84cc16',
+  orbital_nuke: '#ef4444',
 };
 
 export class WeaponSystem {
@@ -69,16 +95,25 @@ export class WeaponSystem {
   private rehitTimers = new Map<number, Map<number, number>>();
   // Pending delayed EMP second strikes
   private pendingStrikes: PendingLightning[] = [];
+  // Pending delayed orbital nuke detonations
+  private pendingNukes: PendingNuke[] = [];
+  // Boomerang return state
+  private boomerangMeta = new Map<number, BoomerangMeta>();
+  // Per-drone fire timers
+  private droneFireTimers = new Map<number, number>();
   // SFX throttling timers so rapid hits never clip Web Audio
   private sfxCooldowns = new Map<string, number>();
   // Reusable scratch buffer for spatial queries
   private queryBuf: EnemyEntity[] = [];
-  // Track orbit base phase per weapon so permanent saws rotate smoothly
+  // Track orbit base phase per weapon so permanent saws/drones rotate smoothly
   private orbitPhase = 0;
 
   reset(): void {
     this.rehitTimers.clear();
     this.pendingStrikes.length = 0;
+    this.pendingNukes.length = 0;
+    this.boomerangMeta.clear();
+    this.droneFireTimers.clear();
     this.sfxCooldowns.clear();
     this.orbitPhase = 0;
   }
@@ -95,8 +130,9 @@ export class WeaponSystem {
     let baseCrit = 0.06 + player.stats.luck * 0.08;
     if (weaponId === 'bloodsaw') baseCrit += 0.22;
     if (weaponId === 'vector' || weaponId === 'needlestorm') baseCrit += 0.08;
-    if (weaponId === 'shrapnel_cannon') baseCrit += 0.12;
-    const isCrit = Math.random() < Math.min(0.75, baseCrit);
+    if (weaponId === 'shrapnel_cannon' || weaponId === 'hellstorm_jet') baseCrit += 0.14;
+    if (weaponId === 'railgun_drone' || weaponId === 'orbital_nuke') baseCrit += 0.18;
+    const isCrit = Math.random() < Math.min(0.82, baseCrit);
     return { mult: isCrit ? (weaponId === 'bloodsaw' ? 2.1 : 1.75) : 1, isCrit };
   }
 
@@ -155,6 +191,8 @@ export class WeaponSystem {
 
     // Process pending delayed lightning strikes (emp_storm double strikes)
     this.updatePendingStrikes(dt, ctx);
+    // Process pending delayed orbital nuke blasts
+    this.updatePendingNukes(dt, ctx);
 
     // Tick & fire player weapons
     const { player } = ctx;
@@ -166,6 +204,10 @@ export class WeaponSystem {
       }
       if (weapon.id === 'shredder_ring') {
         this.maintainShredderRing(weapon, ctx);
+        continue;
+      }
+      if (weapon.id === 'turret' || weapon.id === 'railgun_drone') {
+        this.maintainDrones(weapon, dt, ctx);
         continue;
       }
 
@@ -203,6 +245,182 @@ export class WeaponSystem {
           s.color,
           ctx
         );
+      }
+    }
+  }
+
+  private updatePendingNukes(dt: number, ctx: WeaponContext): void {
+    for (let i = this.pendingNukes.length - 1; i >= 0; i--) {
+      const n = this.pendingNukes[i];
+      n.delay -= dt;
+      if (n.delay <= 0) {
+        this.pendingNukes.splice(i, 1);
+        this.executeExplosion(n.x, n.y, n.radius, n.damage, n.knockback, n.weapon, n.color, true, ctx);
+      }
+    }
+  }
+
+  private maintainDrones(weapon: WeaponInstance, dt: number, ctx: WeaponContext): void {
+    const lv = this.getEffectiveLevel(weapon);
+    const isEvolved = weapon.id === 'railgun_drone';
+    const desiredCount = Math.min(6, this.scaledAmount(lv.amount, ctx.player));
+    const orbitRadius = (isEvolved ? 74 : 62) * Math.min(1.4, Math.max(0.85, ctx.player.stats.area));
+    const color = getWeaponById(weapon.id).color || DEFAULT_BASE_COLORS[weapon.id];
+
+    const existing = ctx.projectiles.filter(
+      (p) => p.kind === 'turret_drone' && p.weaponId === weapon.id
+    );
+
+    if (existing.length < desiredCount) {
+      for (let i = existing.length; i < desiredCount; i++) {
+        const uid = ctx.nextUid();
+        const drone: ProjectileEntity = {
+          uid,
+          weaponId: weapon.id,
+          x: ctx.player.x,
+          y: ctx.player.y,
+          vx: 0,
+          vy: 0,
+          radius: 12,
+          damage: this.scaledDamage(lv.damage, ctx.player),
+          pierce: 9999,
+          life: 999,
+          maxLife: 999,
+          hitSet: new Set<number>(),
+          kind: 'turret_drone',
+          angle: 0,
+          orbitAngle: (i / desiredCount) * Math.PI * 2,
+          orbitRadius,
+          color,
+          knockback: lv.knockback,
+        };
+        existing.push(drone);
+        ctx.projectiles.push(drone);
+        this.droneFireTimers.set(uid, 0.15 + i * 0.18);
+      }
+    }
+
+    const baseAngle = this.orbitPhase * (isEvolved ? 1.5 : 1.15);
+    const fireCooldown = this.scaledCooldown(lv.cooldown, ctx.player);
+    const maxRange = isEvolved ? 640 : 520;
+
+    for (let i = 0; i < existing.length; i++) {
+      const drone = existing[i];
+      drone.orbitAngle = baseAngle + (i / existing.length) * Math.PI * 2;
+      drone.orbitRadius = orbitRadius;
+      drone.x = ctx.player.x + Math.cos(drone.orbitAngle) * orbitRadius;
+      drone.y = ctx.player.y + Math.sin(drone.orbitAngle) * orbitRadius;
+      drone.color = color;
+      drone.life = 999;
+      drone.maxLife = 999;
+
+      let timer = (this.droneFireTimers.get(drone.uid) ?? 0.2) - dt;
+      if (timer <= 0) {
+        const target = ctx.enemyHash.findNearest(drone.x, drone.y, maxRange, (e) => !e.dead);
+        if (target) {
+          const angle = Math.atan2(target.y - drone.y, target.x - drone.x);
+          drone.angle = angle;
+          const damage = this.scaledDamage(lv.damage, ctx.player);
+          if (isEvolved) {
+            // Instant piercing cyan railgun beam from drone through enemy
+            const beamLen = 620 * Math.min(1.5, Math.max(0.9, ctx.player.stats.area));
+            const endX = drone.x + Math.cos(angle) * beamLen;
+            const endY = drone.y + Math.sin(angle) * beamLen;
+            ctx.projectiles.push({
+              uid: ctx.nextUid(),
+              weaponId: weapon.id,
+              x: drone.x,
+              y: drone.y,
+              vx: 0,
+              vy: 0,
+              radius: 12 * ctx.player.stats.area,
+              damage,
+              pierce: 9999,
+              life: 0.22,
+              maxLife: 0.22,
+              hitSet: new Set<number>(),
+              kind: 'rail_beam',
+              angle,
+              color: '#22d3ee',
+              knockback: lv.knockback,
+              targetX: endX,
+              targetY: endY,
+            });
+            this.damageAlongSegment(drone.x, drone.y, endX, endY, 16 * ctx.player.stats.area, damage, lv.knockback, weapon, ctx);
+            this.spawnBurst(drone.x + Math.cos(angle) * 14, drone.y + Math.sin(angle) * 14, '#67e8f9', 4, 120, ctx);
+            this.playThrottled('lightning', 0.14, ctx);
+          } else {
+            const speed = this.scaledSpeed(lv.speed || 620, ctx.player);
+            ctx.projectiles.push({
+              uid: ctx.nextUid(),
+              weaponId: weapon.id,
+              x: drone.x + Math.cos(angle) * 12,
+              y: drone.y + Math.sin(angle) * 12,
+              vx: Math.cos(angle) * speed,
+              vy: Math.sin(angle) * speed,
+              radius: 5.5 * ctx.player.stats.area,
+              damage,
+              pierce: lv.pierce,
+              life: lv.duration || 1.1,
+              maxLife: lv.duration || 1.1,
+              hitSet: new Set<number>(),
+              kind: 'bullet',
+              angle,
+              color: '#fbbf24',
+              knockback: lv.knockback,
+            });
+            this.playThrottled('pistol', 0.11, ctx);
+          }
+          timer = fireCooldown;
+        } else {
+          timer = 0.15;
+        }
+      }
+      this.droneFireTimers.set(drone.uid, timer);
+    }
+  }
+
+  private damageAlongSegment(
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    halfWidth: number,
+    damage: number,
+    knockback: number,
+    weapon: WeaponInstance,
+    ctx: WeaponContext
+  ): void {
+    const sx = x2 - x1;
+    const sy = y2 - y1;
+    const lenSq = sx * sx + sy * sy || 1;
+    const len = Math.sqrt(lenSq);
+    const dirX = sx / len;
+    const dirY = sy / len;
+
+    for (let i = 0; i < ctx.enemies.length; i++) {
+      const e = ctx.enemies[i];
+      if (e.dead) continue;
+      const t = Math.max(0, Math.min(1, ((e.x - x1) * sx + (e.y - y1) * sy) / lenSq));
+      const px = x1 + sx * t;
+      const py = y1 + sy * t;
+      const dx = e.x - px;
+      const dy = e.y - py;
+      const hitR = halfWidth + e.radius;
+      if (dx * dx + dy * dy <= hitR * hitR) {
+        const { mult, isCrit } = this.rollCrit(ctx.player, weapon.id);
+        ctx.onDamageEnemy(e, damage * mult, isCrit, weapon, dirX * knockback, dirY * knockback);
+      }
+    }
+
+    for (let i = 0; i < ctx.barrels.length; i++) {
+      const b = ctx.barrels[i];
+      if (b.hp <= 0) continue;
+      const t = Math.max(0, Math.min(1, ((b.x - x1) * sx + (b.y - y1) * sy) / lenSq));
+      const px = x1 + sx * t;
+      const py = y1 + sy * t;
+      if (Math.hypot(b.x - px, b.y - py) <= halfWidth + 16) {
+        ctx.onDamageBarrel(b, damage);
       }
     }
   }
@@ -327,9 +545,280 @@ export class WeaponSystem {
       case 'shotgun':
       case 'shrapnel_cannon':
         return this.fireShotgun(weapon, lv, color, ctx);
+      case 'flamethrower':
+      case 'hellstorm_jet':
+        return this.fireFlamethrower(weapon, lv, color, ctx);
+      case 'boomerang':
+      case 'vortex_glaive':
+        return this.fireBoomerang(weapon, lv, color, ctx);
+      case 'grenade':
+        return this.fireGrenade(weapon, lv, color, ctx);
+      case 'orbital_nuke':
+        return this.fireOrbitalNuke(weapon, lv, color, ctx);
       default:
         return false;
     }
+  }
+
+  private fireFlamethrower(
+    weapon: WeaponInstance,
+    lv: WeaponLevelDef,
+    color: string,
+    ctx: WeaponContext
+  ): boolean {
+    const { player } = ctx;
+    const isEvolved = weapon.id === 'hellstorm_jet';
+    const amount = Math.min(8, this.scaledAmount(lv.amount, player));
+    const speed = this.scaledSpeed(lv.speed || (isEvolved ? 380 : 300), player);
+    const damage = this.scaledDamage(lv.damage, player);
+    const baseAngle = Math.atan2(player.facingY, player.facingX);
+    const jets = isEvolved ? 2 : 1;
+
+    for (let j = 0; j < jets; j++) {
+      const jetAngle = isEvolved ? baseAngle + (j === 0 ? -0.22 : 0.22) : baseAngle;
+      for (let i = 0; i < amount; i++) {
+        const spread = (Math.random() - 0.5) * (isEvolved ? 0.55 : 0.42);
+        const a = jetAngle + spread;
+        const speedMult = 0.8 + Math.random() * 0.4;
+        ctx.projectiles.push({
+          uid: ctx.nextUid(),
+          weaponId: weapon.id,
+          x: player.x + Math.cos(jetAngle) * 18,
+          y: player.y + Math.sin(jetAngle) * 18,
+          vx: Math.cos(a) * speed * speedMult,
+          vy: Math.sin(a) * speed * speedMult,
+          radius: (isEvolved ? 22 : 16) * lv.area * player.stats.area,
+          damage,
+          pierce: lv.pierce,
+          life: this.scaledDuration(lv.duration || 0.46, player) * (0.85 + Math.random() * 0.3),
+          maxLife: this.scaledDuration(lv.duration || 0.46, player),
+          hitSet: new Set<number>(),
+          kind: 'flame',
+          angle: a,
+          color: isEvolved ? (i % 2 === 0 ? '#38bdf8' : '#fb923c') : color,
+          knockback: lv.knockback,
+        });
+      }
+    }
+
+    this.playThrottled('molotov', isEvolved ? 0.14 : 0.18, ctx);
+    return true;
+  }
+
+  private fireBoomerang(
+    weapon: WeaponInstance,
+    lv: WeaponLevelDef,
+    color: string,
+    ctx: WeaponContext
+  ): boolean {
+    const { player } = ctx;
+    const isEvolved = weapon.id === 'vortex_glaive';
+    const amount = this.scaledAmount(lv.amount, player);
+    const speed = this.scaledSpeed(lv.speed || (isEvolved ? 480 : 390), player);
+    const damage = this.scaledDamage(lv.damage, player);
+    const duration = this.scaledDuration(lv.duration || 1.65, player);
+
+    const nearest = ctx.enemyHash.findNearest(player.x, player.y, 520, (e) => !e.dead);
+    const baseAngle = nearest
+      ? Math.atan2(nearest.y - player.y, nearest.x - player.x)
+      : Math.atan2(player.facingY, player.facingX);
+
+    for (let i = 0; i < amount; i++) {
+      const spread = amount === 1 ? 0 : (i / amount) * Math.PI * 2;
+      const a = isEvolved && amount >= 3 ? baseAngle + spread : baseAngle + (i - (amount - 1) * 0.5) * 0.36;
+      const uid = ctx.nextUid();
+      ctx.projectiles.push({
+        uid,
+        weaponId: weapon.id,
+        x: player.x + Math.cos(a) * 18,
+        y: player.y + Math.sin(a) * 18,
+        vx: Math.cos(a) * speed,
+        vy: Math.sin(a) * speed,
+        radius: (isEvolved ? 26 : 16) * lv.area * player.stats.area,
+        damage,
+        pierce: 9999,
+        life: duration,
+        maxLife: duration,
+        hitSet: new Set<number>(),
+        kind: 'boomerang',
+        angle: 0,
+        color,
+        knockback: lv.knockback,
+      });
+      this.boomerangMeta.set(uid, {
+        age: 0,
+        returned: false,
+        returnSpeed: speed * 1.15,
+        rehitTimer: 0.28,
+      });
+    }
+
+    this.playThrottled('knife', 0.14, ctx);
+    return true;
+  }
+
+  private fireGrenade(
+    weapon: WeaponInstance,
+    lv: WeaponLevelDef,
+    color: string,
+    ctx: WeaponContext
+  ): boolean {
+    const { player } = ctx;
+    const amount = this.scaledAmount(lv.amount, player);
+    const damage = this.scaledDamage(lv.damage, player);
+    const flightTime = 0.58;
+
+    ctx.enemyHash.queryRadius(player.x, player.y, 460, this.queryBuf);
+
+    for (let i = 0; i < amount; i++) {
+      let tx: number;
+      let ty: number;
+      if (this.queryBuf.length > 0 && Math.random() < 0.85) {
+        const pick = this.queryBuf[Math.floor(Math.random() * this.queryBuf.length)];
+        tx = pick.x + (Math.random() - 0.5) * 50;
+        ty = pick.y + (Math.random() - 0.5) * 50;
+      } else {
+        const a = Math.atan2(player.facingY, player.facingX) + (Math.random() - 0.5) * 0.9;
+        const dist = 160 + Math.random() * 170;
+        tx = player.x + Math.cos(a) * dist;
+        ty = player.y + Math.sin(a) * dist;
+      }
+
+      ctx.projectiles.push({
+        uid: ctx.nextUid(),
+        weaponId: weapon.id,
+        x: player.x,
+        y: player.y,
+        vx: (tx - player.x) / flightTime,
+        vy: (ty - player.y) / flightTime,
+        radius: 10,
+        damage,
+        pierce: 9999,
+        life: flightTime,
+        maxLife: flightTime,
+        hitSet: new Set<number>(),
+        kind: 'grenade',
+        angle: 0,
+        color,
+        knockback: lv.knockback,
+        targetX: tx,
+        targetY: ty,
+      });
+    }
+
+    this.playThrottled('shotgun', 0.18, ctx);
+    return true;
+  }
+
+  private fireOrbitalNuke(
+    weapon: WeaponInstance,
+    lv: WeaponLevelDef,
+    color: string,
+    ctx: WeaponContext
+  ): boolean {
+    const { player } = ctx;
+    const amount = Math.min(5, this.scaledAmount(lv.amount, player));
+    const radius = this.scaledArea(135 * lv.area, player);
+    const damage = this.scaledDamage(lv.damage, player);
+
+    const minX = ctx.cameraX - ctx.viewportHalfW + 50;
+    const maxX = ctx.cameraX + ctx.viewportHalfW - 50;
+    const minY = ctx.cameraY - ctx.viewportHalfH + 50;
+    const maxY = ctx.cameraY + ctx.viewportHalfH - 50;
+
+    const candidates: EnemyEntity[] = [];
+    for (let i = 0; i < ctx.enemies.length; i++) {
+      const e = ctx.enemies[i];
+      if (!e.dead && e.x >= minX && e.x <= maxX && e.y >= minY && e.y <= maxY) {
+        candidates.push(e);
+      }
+    }
+    if (candidates.length === 0) return false;
+
+    for (let i = 0; i < amount; i++) {
+      const pick = candidates[Math.floor(Math.random() * candidates.length)];
+      const tx = pick.x + (Math.random() - 0.5) * 35;
+      const ty = pick.y + (Math.random() - 0.5) * 35;
+      const telegraphDelay = 0.28 + i * 0.12;
+
+      ctx.projectiles.push({
+        uid: ctx.nextUid(),
+        weaponId: weapon.id,
+        x: tx,
+        y: ty,
+        vx: 0,
+        vy: 0,
+        radius,
+        damage,
+        pierce: 9999,
+        life: telegraphDelay + 0.55,
+        maxLife: telegraphDelay + 0.55,
+        hitSet: new Set<number>(),
+        kind: 'nuke_strike',
+        angle: 0,
+        color,
+        knockback: lv.knockback,
+      });
+
+      this.pendingNukes.push({
+        delay: telegraphDelay,
+        x: tx,
+        y: ty,
+        radius,
+        damage,
+        knockback: lv.knockback,
+        weapon,
+        color: '#fb923c',
+      });
+    }
+
+    this.playThrottled('bossAlert', 0.5, ctx);
+    return true;
+  }
+
+  private executeExplosion(
+    x: number,
+    y: number,
+    radius: number,
+    damage: number,
+    knockback: number,
+    weapon: WeaponInstance,
+    color: string,
+    isNuke: boolean,
+    ctx: WeaponContext
+  ): void {
+    ctx.enemyHash.queryRadius(x, y, radius + 30, this.queryBuf);
+    for (let i = 0; i < this.queryBuf.length; i++) {
+      const e = this.queryBuf[i];
+      if (e.dead) continue;
+      const dx = e.x - x;
+      const dy = e.y - y;
+      if (dx * dx + dy * dy > (radius + e.radius) * (radius + e.radius)) continue;
+      const dist = Math.hypot(dx, dy) || 1;
+      const { mult, isCrit } = this.rollCrit(ctx.player, weapon.id);
+      ctx.onDamageEnemy(e, damage * mult, isCrit, weapon, (dx / dist) * knockback, (dy / dist) * knockback);
+    }
+
+    for (let i = 0; i < ctx.barrels.length; i++) {
+      const b = ctx.barrels[i];
+      if (b.hp > 0 && Math.hypot(b.x - x, b.y - y) <= radius + 20) {
+        ctx.onDamageBarrel(b, damage);
+      }
+    }
+
+    ctx.decals.push({
+      x,
+      y,
+      radius: radius * (isNuke ? 0.72 : 0.65),
+      color: '#1c1917',
+      alpha: isNuke ? 0.55 : 0.44,
+      kind: 'scorch',
+    });
+    if (ctx.decals.length > 180) ctx.decals.splice(0, ctx.decals.length - 180);
+
+    this.spawnBurst(x, y, color, isNuke ? 22 : 12, isNuke ? 240 : 165, ctx);
+    ctx.onScreenShake(isNuke ? 7.5 : 4.2, isNuke ? 0.28 : 0.16);
+    this.playThrottled(isNuke ? 'emp' : 'shotgun', isNuke ? 0.16 : 0.12, ctx);
   }
 
   private fireSlash(
@@ -846,10 +1335,17 @@ export class WeaponSystem {
       // Skip enemy projectiles here — EnemySystem handles them
       if (p.kind === 'enemy_acid') continue;
 
-      // Aura and shredder_ring stay alive permanently
-      if (p.kind !== 'aura_pulse' && !(p.kind === 'saw' && p.weaponId === 'shredder_ring')) {
+      // Aura, shredder_ring, and turret_drone stay alive permanently
+      if (
+        p.kind !== 'aura_pulse' &&
+        p.kind !== 'turret_drone' &&
+        !(p.kind === 'saw' && p.weaponId === 'shredder_ring')
+      ) {
         p.life -= dt;
       }
+
+      // Skip drone collision updates — maintained directly by maintainDrones()
+      if (p.kind === 'turret_drone') continue;
 
       // Movement by projectile kind
       if (p.kind === 'saw') {
@@ -861,6 +1357,73 @@ export class WeaponSystem {
         p.x = player.x + Math.cos(p.orbitAngle ?? 0) * radius;
         p.y = player.y + Math.sin(p.orbitAngle ?? 0) * radius;
         p.angle += dt * 14;
+      } else if (p.kind === 'boomerang') {
+        const meta = this.boomerangMeta.get(p.uid);
+        p.angle += dt * (p.weaponId === 'vortex_glaive' ? 20 : 14);
+        if (meta) {
+          meta.age += dt;
+          if (!meta.returned && meta.age < p.maxLife * 0.42) {
+            p.vx *= Math.pow(0.24, dt);
+            p.vy *= Math.pow(0.24, dt);
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+          } else {
+            if (!meta.returned) {
+              meta.returned = true;
+              p.hitSet.clear(); // Hits enemies a second time on return trip!
+            }
+            const dx = player.x - p.x;
+            const dy = player.y - p.y;
+            const dist = Math.hypot(dx, dy) || 1;
+            p.vx = (dx / dist) * meta.returnSpeed;
+            p.vy = (dy / dist) * meta.returnSpeed;
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            if (p.weaponId === 'vortex_glaive') {
+              meta.rehitTimer -= dt;
+              if (meta.rehitTimer <= 0) {
+                meta.rehitTimer = 0.22;
+                p.hitSet.clear();
+              }
+            }
+            if (dist < 22 && meta.age > p.maxLife * 0.52) {
+              p.life = 0;
+            }
+          }
+        } else {
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+        }
+      } else if (p.kind === 'flame') {
+        p.vx *= Math.pow(0.35, dt);
+        p.vy *= Math.pow(0.35, dt);
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.radius += dt * (p.weaponId === 'hellstorm_jet' ? 28 : 20);
+      } else if (p.kind === 'grenade') {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.angle += dt * 9;
+        if (p.life <= 0) {
+          const weapon = player.weapons.find((w) => w.id === p.weaponId);
+          if (weapon) {
+            const lv = this.getEffectiveLevel(weapon);
+            const radius = this.scaledArea(88 * lv.area, player);
+            this.executeExplosion(
+              p.x,
+              p.y,
+              radius,
+              this.scaledDamage(lv.damage, player),
+              lv.knockback,
+              weapon,
+              '#fb923c',
+              false,
+              ctx
+            );
+          }
+          projectiles.splice(i, 1);
+          continue;
+        }
       } else if (p.kind === 'fire_zone') {
         // Napalm Hell slowly drifts toward the player to carve a safe moving moat
         if (p.weaponId === 'napalm_hell') {
@@ -908,8 +1471,8 @@ export class WeaponSystem {
       } else if (p.kind === 'aura_pulse') {
         p.x = player.x;
         p.y = player.y;
-      } else if (p.kind === 'lightning') {
-        // Visual only; damage already applied on strike
+      } else if (p.kind === 'lightning' || p.kind === 'rail_beam' || p.kind === 'nuke_strike') {
+        // Visual only; damage already applied on strike / pending detonation
       } else {
         // Linear projectiles: bullet, knife, pellet
         p.x += p.vx * dt;
@@ -919,12 +1482,21 @@ export class WeaponSystem {
       // Expired?
       if (p.life <= 0) {
         this.rehitTimers.delete(p.uid);
+        this.boomerangMeta.delete(p.uid);
         projectiles.splice(i, 1);
         continue;
       }
 
-      // Skip collision for visual-only or flying bottle
-      if (p.kind === 'lightning' || p.kind === 'molotov_bottle') continue;
+      // Skip collision for visual-only or flying bottle/grenade
+      if (
+        p.kind === 'lightning' ||
+        p.kind === 'rail_beam' ||
+        p.kind === 'nuke_strike' ||
+        p.kind === 'molotov_bottle' ||
+        p.kind === 'grenade'
+      ) {
+        continue;
+      }
 
       const weapon = player.weapons.find((w) => w.id === p.weaponId);
       if (!weapon) continue;

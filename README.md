@@ -8,9 +8,10 @@ Juego de supervivencia de hordas **3D WebGL (low-poly / voxel isométrico)** est
 - **3 ángulos de cámara en vivo**: **Isométrica**, **Táctica** y **Cenital** (cambia con `C` o el botón `3D` del HUD).
 
 - **4 supervivientes jugables** con armas iniciales y bonificaciones únicas (Elena, Marcus, Lin y Rico).
-- **2 escenarios** con ambientación, paletas y hordas diferenciadas: **Autopista** (`highway`) y **Hospital** (`hospital`).
-- **8 armas base y 8 evoluciones devastadoras** al combinar el arma a nivel 8 con su pasiva correspondiente y abrir un cofre de jefe.
-- **11 objetos pasivos**, barriles/cajas destructibles, objetos tácticos (`medkit`, imán, bomba EMP, granada criogénica) y jefes finales.
+- **4 escenarios 3D** con ambientación, iluminación y hordas diferenciadas: **Autopista** (`highway`), **Hospital** (`hospital`), **Metro Subterráneo** (`subway`, desbloqueable) y **Laboratorio Bio-Zero** (`biolab`, desbloqueable).
+- **3 dificultades**: **Supervivencia** (`×1.0` Chatarra), **Apocalipsis** (`×1.35`) y **Pesadilla** (`×1.8`, desbloqueable por logro).
+- **12 armas base y 12 evoluciones devastadoras (24 total)** al combinar el arma a nivel 8 con su pasiva correspondiente y abrir un cofre de jefe.
+- **12 objetos pasivos**, **12 logros desbloqueables**, **12 mejoras permanentes** en la Armería (incluyendo *Desfibrilador* y *Arsenal Extra*), barriles/cajas destructibles y jefes finales.
 - **Tienda de mejoras permanentes** guardada en `localStorage` usando chatarra (`scrap`).
 - **Controles táctiles** (joystick virtual) para móvil y pantalla completa adaptable.
 
@@ -34,7 +35,7 @@ Juego de supervivencia de hordas **3D WebGL (low-poly / voxel isométrico)** est
 - La cámara 3D se adapta automáticamente al modo vertical (*portrait*) y el HUD se compacta en modo horizontal (*landscape*).
 - Empareja cualquier **Control Xbox** por Bluetooth con tu Android o PC para jugar con movimiento analógico, navegación completa de menús y vibración háptica (*dual-rumble*).
 
-## Las 8 evoluciones de armas
+## Las 12 evoluciones de armas
 
 Lleva el arma base a **nivel 8**, obtén la **pasiva requerida** y recoge un **cofre** para evolucionarla:
 
@@ -48,6 +49,27 @@ Lleva el arma base a **nivel 8**, obtén la **pasiva requerida** y recoge un **c
 | **Nube de Cloro** (`chlorine`) | Suero Regenerador (`regen_serum`) | **Plaga Inversa** (`bio_plague`) | Bio-aura carmesí extensa con robo de vida |
 | **Bobina Tesla** (`tesla`) | Doble Cargador (`double_mag`) | **Tormenta EMP** (`emp_storm`) | Rayos dobles con aturdimiento y empuje |
 | **Escopeta Recortada** (`shotgun`) | Munición Hueca (`hollow_ammo`) | **Cañón de Metralla** (`shrapnel_cannon`) | Anillo explosivo 360° de metralla perforante |
+| **Lanzallamas Casero** (`flamethrower` 🔒) | Botas Militares (`combat_boots`) | **Incinerador Dragón** (`hellstorm_jet`) | Doble chorro de fuego azul-naranja de largo alcance |
+| **Sierra Búmeran** (`boomerang` 🔒) | Imán Industrial (`magnet`) | **Vórtice Magnético** (`vortex_glaive`) | Hojas de plasma orbitales de ida y vuelta |
+| **Torreta Automática** (`turret` 🔒) | Manual de Supervivencia (`survival_guide`) | **Dron Cañón de Riel** (`railgun_drone`) | Drones láser perforantes de alta precisión |
+| **Lanzagranadas M79** (`grenade` 🔒) | Mira Láser (`crit_scope`) | **Bombardeo Táctico** (`orbital_nuke`) | Ataques orbitales con onda expansiva masiva |
+
+## Logros y desbloqueos
+
+| Logro | Requisito | Recompensa |
+| --- | --- | --- |
+| **Primera Sangre** | 50 bajas totales | Talento *Suerte* + 40 Chatarra |
+| **Incansable** | Sobrevive 3:00 | Talento *Reflejos* + 60 Chatarra |
+| **Pirómano** | 250 bajas totales | Arma *Lanzallamas Casero* + 80 Chatarra |
+| **Acceso al Metro** | Sobrevive 6:00 | Mapa *Metro Subterráneo* + 100 Chatarra |
+| **Tenaz** | Alcanza Nivel 15 | Arma *Sierra Búmeran* + 100 Chatarra |
+| **Cazador de Jefes** | Derrota 2 jefes | Arma *Lanzagranadas M79* + 140 Chatarra |
+| **Ingeniero de Campo** | Mejora un arma a Nivel 8 | Arma *Torreta Automática* + 120 Chatarra |
+| **Alquimista del Caos** | Consigue 1 evolución | Mapa *Laboratorio Bio-Zero* + 160 Chatarra |
+| **Al Borde de la Muerte** | Abre 5 cofres | Talento *Desfibrilador* + 180 Chatarra |
+| **Acaparador** | Acumula 600 Chatarra total | +250 Chatarra |
+| **Modo Pesadilla** | Sobrevive 12:00 | Dificultad *Pesadilla* + 200 Chatarra |
+| **Veterano del Brote** | Consigue 1 victoria | Talento *Arsenal Extra* + 300 Chatarra |
 
 *(Consulta la lista exacta y descripciones detalladas en `src/data/weapons.ts` dentro del juego.)*
 

@@ -3,6 +3,10 @@
 export const WORLD_SCALE = 0.04; // 25 px = 1 m
 export const HOSPITAL_CORRIDOR_HALF_Z = 340 * WORLD_SCALE; // 13.6 m playable half-width
 export const HOSPITAL_WALL_Z = 14.4; // Solid corridor wall faces
+export const SUBWAY_CORRIDOR_HALF_Z = 11.8; // 295 px playable half-width
+export const SUBWAY_WALL_Z = 12.6; // Narrow tunnel wall faces
+export const BIOLAB_CORRIDOR_HALF_Z = 16.8; // 420 px playable half-width
+export const BIOLAB_WALL_Z = 17.6; // Containment wall faces
 
 export type CameraMode = 'isometric' | 'tactical' | 'topdown';
 
