@@ -450,6 +450,84 @@ function drawPatientZero(emotion: StoryEmotion, mouthOpen: boolean): HTMLCanvasE
   return outlined;
 }
 
+function drawViktor(emotion: StoryEmotion, mouthOpen: boolean): HTMLCanvasElement {
+  const [c, ctx] = makeCanvas(BASE, BASE);
+  // Heavy navy riot shield rim behind shoulder
+  px(ctx, 4, 24, 9, 24, '#1e3a8a');
+  px(ctx, 5, 25, 7, 22, '#3b82f6');
+  px(ctx, 6, 30, 5, 6, '#93c5fd');
+  // Broad dark-navy armored shoulders
+  px(ctx, 7, 33, 34, 15, '#0f172a');
+  px(ctx, 10, 31, 28, 17, '#1e293b');
+  px(ctx, 13, 34, 22, 14, '#1e3a8a');
+  px(ctx, 15, 36, 18, 4, '#3b82f6');
+  px(ctx, 20, 41, 8, 2, '#facc15'); // captain bar
+  // Thick neck
+  px(ctx, 19, 29, 10, 6, '#be9174');
+  // Weathered jaw + heavy beard stubble
+  px(ctx, 14, 15, 20, 15, '#e0b89c');
+  px(ctx, 14, 25, 20, 5, '#475569');
+  px(ctx, 15, 26, 18, 3, '#334155');
+  // Heavy navy riot helmet + blue trim
+  px(ctx, 10, 6, 28, 12, '#0f172a');
+  px(ctx, 12, 7, 24, 5, '#1e3a8a');
+  px(ctx, 14, 8, 14, 2, '#3b82f6');
+  px(ctx, 10, 15, 28, 2, '#64748b'); // visor rim
+
+  drawFaceFeatures(ctx, {
+    emotion,
+    mouthOpen,
+    eyeColor: '#1e3a8a',
+    browColor: '#334155',
+    skinSh: '#be9174',
+    mouthColor: '#1e293b',
+  });
+  const outlined = drawOutline(c);
+  drawEmotionAccents(outlined.getContext('2d')!, emotion);
+  return outlined;
+}
+
+function drawKira(emotion: StoryEmotion, mouthOpen: boolean): HTMLCanvasElement {
+  const [c, ctx] = makeCanvas(BASE, BASE);
+  // Cyberpunk obsidian/violet hood silhouette
+  px(ctx, 9, 8, 30, 28, '#1e1b4b');
+  px(ctx, 11, 6, 26, 10, '#312e81');
+  px(ctx, 12, 7, 16, 3, '#6d28d9');
+  // Violet scarf + glowing cyan trim
+  px(ctx, 9, 32, 30, 16, '#0f172a');
+  px(ctx, 12, 30, 24, 10, '#6d28d9');
+  px(ctx, 14, 31, 20, 2, '#a855f7');
+  px(ctx, 15, 39, 18, 9, '#1e1b4b');
+  px(ctx, 21, 39, 6, 9, '#22d3ee'); // core glow strip
+  // Sharp face
+  px(ctx, 15, 14, 18, 16, '#f5d0b5');
+  px(ctx, 16, 28, 16, 2, '#d8ad8e');
+  // Dark asymmetrical cyberpunk bangs
+  px(ctx, 14, 12, 20, 4, '#1e1b4b');
+  px(ctx, 14, 15, 4, 8, '#312e81');
+  px(ctx, 30, 15, 4, 6, '#312e81');
+  // Glowing cyan cyber visor strip across eyes
+  px(ctx, 15, 19, 18, 4, '#0f172a');
+  px(ctx, 16, 20, 7, 2, '#22d3ee');
+  px(ctx, 25, 20, 7, 2, '#22d3ee');
+  px(ctx, 17, 20, 3, 1, '#ecfeff');
+  px(ctx, 26, 20, 3, 1, '#ecfeff');
+
+  drawFaceFeatures(ctx, {
+    emotion,
+    mouthOpen,
+    eyeColor: '#22d3ee',
+    browColor: '#4c1d95',
+    skinSh: '#d8ad8e',
+    smirkDefault: emotion === 'neutral',
+  });
+  // Re-glaze subtle visor glint over eyes
+  px(ctx, 15, 19, 18, 1, 'rgba(34, 211, 238, 0.55)');
+  const outlined = drawOutline(c);
+  drawEmotionAccents(outlined.getContext('2d')!, emotion);
+  return outlined;
+}
+
 export class PortraitAtlas implements PortraitProvider {
   private readonly cache = new Map<string, string>();
 
@@ -471,6 +549,12 @@ export class PortraitAtlas implements PortraitProvider {
         break;
       case 'rico':
         sprite = drawRico(emotion, mouthOpen);
+        break;
+      case 'viktor':
+        sprite = drawViktor(emotion, mouthOpen);
+        break;
+      case 'kira':
+        sprite = drawKira(emotion, mouthOpen);
         break;
       case 'command':
         sprite = drawCommand(emotion, mouthOpen);

@@ -17,6 +17,8 @@ import type {
   CharacterId,
   ChestReward,
   DamageNumber,
+  DangerTelegraph,
+  DashGhost,
   DifficultyId,
   EnemyEntity,
   EngineCallbacks,
@@ -33,15 +35,17 @@ import type {
   PlayerStats,
   ProjectileEntity,
   RenderState,
+  RunModifiers,
   RunSummary,
   SaveData,
   StageId,
+  SupplyBeaconEntity,
   TouchJoystickState,
   UpgradeId,
   WeaponId,
   WeaponInstance,
 } from '../types';
-import { EnemySystem, getStageCorridorHalfY } from './enemySystem';
+import { EnemySystem, getStageBounds } from './enemySystem';
 import { SpatialHash } from './spatialHash';
 import { WeaponSystem } from './weaponSystem';
 
@@ -104,6 +108,12 @@ function createEmptyPlayer(characterId: CharacterId): PlayerEntity {
     characterId,
     rerollsLeft: 2,
     revivesLeft: 0,
+    dashCooldown: 0,
+    dashMaxCooldown: 4.5,
+    dashTimer: 0,
+    comboCount: 0,
+    comboTimer: 0,
+    comboTier: 0,
   };
 }
 
@@ -112,6 +122,8 @@ export class GameEngine {
   private phase: GamePhase = 'menu';
   private stageId: StageId = 'highway';
   private difficultyId: DifficultyId = 'normal';
+  private modifiers: RunModifiers = { turbo: false, endless: false };
+  private endlessWave = 1;
   private characterId: CharacterId = 'elena';
   private lastSave: SaveData | null = null;
 
@@ -124,6 +136,14 @@ export class GameEngine {
   private chestsOpened = 0;
   private evolutionsCount = 0;
   private maxWeaponLevel = 1;
+  private maxCombo = 0;
+  private beaconsCaptured = 0;
+  private beaconSpawnTimer = 90;
+  private beaconTickAccum = 0;
+  private dashDirX = 1;
+  private dashDirY = 0;
+  private dashGhostTimer = 0;
+  private levelUpFlash = 0;
   private emittedAchievements = new Set<AchievementId>();
   private achievementCheckTimer = 1.5;
   private muted = false;
@@ -152,6 +172,9 @@ export class GameEngine {
   private damageNumbers: DamageNumber[] = [];
   private particles: Particle[] = [];
   private decals: FloorDecal[] = [];
+  private supplyBeacon: SupplyBeaconEntity | null = null;
+  private telegraphs: DangerTelegraph[] = [];
+  private dashGhosts: DashGhost[] = [];
 
   private enemyHash = new SpatialHash<EnemyEntity>(96);
   private weaponSystem = new WeaponSystem();
@@ -189,6 +212,14 @@ export class GameEngine {
           bossesKilled: this.bossesKilled,
           chestsOpened: this.chestsOpened,
           evolutionsCount: this.evolutionsCount,
+          dashCooldown: Math.round(this.player.dashCooldown * 100) / 100,
+          comboCount: this.player.comboCount,
+          comboTier: this.player.comboTier,
+          maxCombo: this.maxCombo,
+          beaconsCaptured: this.beaconsCaptured,
+          beaconActive: Boolean(this.supplyBeacon),
+          endlessWave: this.endlessWave,
+          modifiers: { ...this.modifiers },
           elapsedSec: Math.round(this.elapsedSec * 100) / 100,
           level: this.player.level,
           xp: Math.round(this.player.xp),
@@ -243,11 +274,14 @@ export class GameEngine {
     charId: CharacterId,
     stageId: StageId,
     saveData: SaveData,
-    difficultyId: DifficultyId = 'normal'
+    difficultyId: DifficultyId = 'normal',
+    modifiers: RunModifiers = { turbo: false, endless: false }
   ): void {
     this.characterId = charId;
     this.stageId = stageId;
     this.difficultyId = difficultyId;
+    this.modifiers = { turbo: Boolean(modifiers.turbo), endless: Boolean(modifiers.endless) };
+    this.endlessWave = 1;
     this.lastSave = saveData;
     this.muted = saveData.muted;
 
@@ -256,13 +290,21 @@ export class GameEngine {
 
     this.uidCounter = 1;
     this.elapsedSec = 0;
-    this.targetDurationSec = stage.targetDurationSec;
+    this.targetDurationSec = this.modifiers.turbo ? 600 : stage.targetDurationSec;
     this.kills = 0;
     this.scrapEarned = 0;
     this.bossesKilled = 0;
     this.chestsOpened = 0;
     this.evolutionsCount = 0;
     this.maxWeaponLevel = 1;
+    this.maxCombo = 0;
+    this.beaconsCaptured = 0;
+    this.beaconSpawnTimer = this.modifiers.turbo ? 60 : 90;
+    this.beaconTickAccum = 0;
+    this.dashDirX = 1;
+    this.dashDirY = 0;
+    this.dashGhostTimer = 0;
+    this.levelUpFlash = 0;
     this.emittedAchievements = new Set<AchievementId>(saveData.unlockedAchievements ?? []);
     this.achievementCheckTimer = 1.5;
     this.pendingLevelUps = 0;
@@ -286,6 +328,9 @@ export class GameEngine {
     this.damageNumbers = [];
     this.particles = [];
     this.decals = [];
+    this.supplyBeacon = null;
+    this.telegraphs = [];
+    this.dashGhosts = [];
     this.enemyHash.clear();
     this.weaponSystem.reset();
     this.enemySystem.reset();
@@ -306,21 +351,21 @@ export class GameEngine {
 
     this.recomputeStats(true);
     this.player.revivesLeft = Math.max(0, Math.floor(this.player.stats.revives));
+    this.player.dashMaxCooldown = Math.max(1.2, 4.5 * Math.max(0.4, this.player.stats.cooldown));
 
     this.cameraX = 0;
     this.cameraY = 0;
 
-    const halfY = getStageCorridorHalfY(stageId);
+    const bounds = getStageBounds(stageId);
 
     // Seed a couple of early barrels/crates near spawn for immediate visual interest
     for (let i = 0; i < 3; i++) {
       const a = (i / 3) * Math.PI * 2 + 0.5;
       const dist = 210 + Math.random() * 80;
-      const bx = Math.cos(a) * dist;
-      const by =
-        halfY !== null
-          ? Math.max(-halfY + 40, Math.min(halfY - 40, Math.sin(a) * dist))
-          : Math.sin(a) * dist;
+      let bx = Math.cos(a) * dist;
+      let by = Math.sin(a) * dist;
+      if (bounds.halfX !== null) bx = Math.max(-bounds.halfX + 40, Math.min(bounds.halfX - 40, bx));
+      if (bounds.halfY !== null) by = Math.max(-bounds.halfY + 40, Math.min(bounds.halfY - 40, by));
       this.barrels.push({
         uid: this.nextUid(),
         x: bx,
@@ -334,14 +379,14 @@ export class GameEngine {
 
     // Immediate opening wave so action begins right away
     const diff = DIFFICULTIES[difficultyId] ?? DIFFICULTIES.normal;
+    const turboSpeed = this.modifiers.turbo ? 1.12 : 1.0;
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + 0.4;
       const dist = 360 + Math.random() * 90;
-      const ex = Math.cos(a) * dist;
-      const ey =
-        halfY !== null
-          ? Math.max(-halfY + 32, Math.min(halfY - 32, Math.sin(a) * dist))
-          : Math.sin(a) * dist;
+      let ex = Math.cos(a) * dist;
+      let ey = Math.sin(a) * dist;
+      if (bounds.halfX !== null) ex = Math.max(-bounds.halfX + 32, Math.min(bounds.halfX - 32, ex));
+      if (bounds.halfY !== null) ey = Math.max(-bounds.halfY + 32, Math.min(bounds.halfY - 32, ey));
       const def = getEnemyById('walker');
       const scaledHp = Math.round(def.hp * diff.enemyHpMult);
       this.enemies.push({
@@ -354,7 +399,7 @@ export class GameEngine {
         radius: def.radius,
         hp: scaledHp,
         maxHp: scaledHp,
-        speed: def.speed * diff.enemySpeedMult,
+        speed: def.speed * diff.enemySpeedMult * turboSpeed,
         damage: Math.max(1, Math.round(def.damage * diff.enemyDamageMult)),
         xpValue: def.xpValue,
         knockbackResist: def.knockbackResist,
@@ -375,7 +420,49 @@ export class GameEngine {
     this.gamepadMoveX = 0;
     this.gamepadMoveY = 0;
     if (!this.lastSave) return;
-    this.startRun(this.characterId, this.stageId, this.lastSave, this.difficultyId);
+    this.startRun(this.characterId, this.stageId, this.lastSave, this.difficultyId, this.modifiers);
+  }
+
+  public triggerDash(): boolean {
+    if (this.phase !== 'playing' || this.player.dashCooldown > 0 || this.player.dashTimer > 0) {
+      return false;
+    }
+
+    this.player.dashMaxCooldown = Math.max(1.2, 4.5 * Math.max(0.4, this.player.stats.cooldown));
+    this.player.dashCooldown = this.player.dashMaxCooldown;
+    this.player.dashTimer = 0.26;
+    this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.32);
+    this.dashGhostTimer = 0;
+
+    // Pick dash direction from current movement or facing
+    const mvMag = Math.hypot(this.player.vx, this.player.vy);
+    if (mvMag > 20) {
+      this.dashDirX = this.player.vx / mvMag;
+      this.dashDirY = this.player.vy / mvMag;
+    } else {
+      const fMag = Math.hypot(this.player.facingX, this.player.facingY) || 1;
+      this.dashDirX = this.player.facingX / fMag;
+      this.dashDirY = this.player.facingY / fMag;
+    }
+
+    // Departure knockback pulse
+    const pulseR = 95;
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (e.dead) continue;
+      const dx = e.x - this.player.x;
+      const dy = e.y - this.player.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      if (dist <= pulseR) {
+        const kb = (1 - Math.min(0.85, e.knockbackResist)) * 280;
+        e.vx += (dx / dist) * kb;
+        e.vy += (dy / dist) * kb;
+      }
+    }
+
+    this.triggerScreenShake(2.6, 0.08);
+    this.callbacks.onPlaySfx('dash');
+    return true;
   }
 
   exitToMenu(): void {
@@ -521,11 +608,15 @@ export class GameEngine {
     const dt = Number.isFinite(rawDt) ? Math.min(Math.max(rawDt, 0), 0.05) : 0;
     if (dt <= 0) return;
 
-    this.elapsedSec += dt;
+    const clockMult = this.modifiers.turbo ? 1.45 : 1.0;
+    this.elapsedSec += dt * clockMult;
 
     // Timers
     if (this.player.invulnTimer > 0) this.player.invulnTimer = Math.max(0, this.player.invulnTimer - dt);
     if (this.player.hitFlash > 0) this.player.hitFlash = Math.max(0, this.player.hitFlash - dt);
+    if (this.player.dashCooldown > 0) this.player.dashCooldown = Math.max(0, this.player.dashCooldown - dt);
+    if (this.player.dashTimer > 0) this.player.dashTimer = Math.max(0, this.player.dashTimer - dt);
+    if (this.levelUpFlash > 0) this.levelUpFlash = Math.max(0, this.levelUpFlash - dt * 1.35);
     if (this.shakeTimer > 0) this.shakeTimer = Math.max(0, this.shakeTimer - dt);
     if (this.empFlash > 0) this.empFlash = Math.max(0, this.empFlash - dt * 2.4);
     if (this.cryoTimer > 0) this.cryoTimer = Math.max(0, this.cryoTimer - dt);
@@ -533,6 +624,16 @@ export class GameEngine {
     if (this.waveAlertTimer > 0) {
       this.waveAlertTimer = Math.max(0, this.waveAlertTimer - dt);
       if (this.waveAlertTimer <= 0) this.waveAlert = '';
+    }
+
+    // Combo decay timer
+    if (this.player.comboTimer > 0) {
+      this.player.comboTimer -= dt;
+      if (this.player.comboTimer <= 0) {
+        this.player.comboCount = 0;
+        this.player.comboTier = 0;
+        this.player.comboTimer = 0;
+      }
     }
 
     // Passive HP regeneration
@@ -556,6 +657,8 @@ export class GameEngine {
     this.enemySystem.update(dt, {
       stageId: this.stageId,
       difficultyId: this.difficultyId,
+      modifiers: this.modifiers,
+      endlessWave: this.endlessWave,
       elapsedSec: this.elapsedSec,
       player: this.player,
       enemies: this.enemies,
@@ -563,6 +666,7 @@ export class GameEngine {
       projectiles: this.projectiles,
       particles: this.particles,
       decals: this.decals,
+      telegraphs: this.telegraphs,
       enemyHash: this.enemyHash,
       viewportHalfW: this.viewportHalfW,
       viewportHalfH: this.viewportHalfH,
@@ -598,8 +702,19 @@ export class GameEngine {
     // 5. Pickups magnetism & collection (+ XP clumping)
     this.updatePickups(dt);
 
-    // 6. Floating damage numbers & particles
+    // 5b. Supply Beacon spawning & capture
+    this.updateSupplyBeacon(dt);
+
+    // 6. Floating damage numbers, particles, telegraphs & dash ghosts
     this.updateVisualEffects(dt);
+    for (let i = this.telegraphs.length - 1; i >= 0; i--) {
+      this.telegraphs[i].life -= dt;
+      if (this.telegraphs[i].life <= 0) this.telegraphs.splice(i, 1);
+    }
+    for (let i = this.dashGhosts.length - 1; i >= 0; i--) {
+      this.dashGhosts[i].life -= dt;
+      if (this.dashGhosts[i].life <= 0) this.dashGhosts.splice(i, 1);
+    }
 
     // 7. Process queued level-up if still alive & playing
     if (this.phase === 'playing' && this.pendingLevelUps > 0) {
@@ -621,6 +736,65 @@ export class GameEngine {
     }
   }
 
+  private updateSupplyBeacon(dt: number): void {
+    if (!this.supplyBeacon) {
+      this.beaconSpawnTimer -= dt;
+      if (this.beaconSpawnTimer <= 0) {
+        const angle = Math.random() * Math.PI * 2;
+        const dist = 240 + Math.random() * 80;
+        let bx = this.player.x + Math.cos(angle) * dist;
+        let by = this.player.y + Math.sin(angle) * dist;
+        const bounds = getStageBounds(this.stageId);
+        if (bounds.halfX !== null) bx = Math.max(-bounds.halfX + 60, Math.min(bounds.halfX - 60, bx));
+        if (bounds.halfY !== null) by = Math.max(-bounds.halfY + 60, Math.min(bounds.halfY - 60, by));
+        this.supplyBeacon = {
+          uid: this.nextUid(),
+          x: bx,
+          y: by,
+          radius: 92,
+          progress: 0,
+          duration: 5.0,
+          active: true,
+          completed: false,
+        };
+        this.beaconTickAccum = 0;
+        this.triggerWaveAlert('¡BALIZA DE SUMINISTROS DETECTADA!');
+      }
+      return;
+    }
+
+    const b = this.supplyBeacon;
+    const dist = Math.hypot(this.player.x - b.x, this.player.y - b.y);
+    if (dist <= b.radius) {
+      b.progress = Math.min(b.duration, b.progress + dt);
+      this.beaconTickAccum += dt;
+      if (this.beaconTickAccum >= 1.0) {
+        this.beaconTickAccum -= 1.0;
+        this.callbacks.onPlaySfx('beaconTick');
+      }
+      if (b.progress >= b.duration) {
+        b.completed = true;
+        b.active = false;
+        this.beaconsCaptured += 1;
+        this.spawnPickup('chest', b.x, b.y, 1);
+        this.spawnPickup('medkit', b.x + 28, b.y, 30);
+        for (let k = 0; k < 14; k++) {
+          const a = (k / 14) * Math.PI * 2;
+          this.spawnPickup('xp_medium', b.x + Math.cos(a) * 38, b.y + Math.sin(a) * 38, 6);
+        }
+        const diffMult = (DIFFICULTIES[this.difficultyId] ?? DIFFICULTIES.normal).scrapMult;
+        const turboMult = this.modifiers.turbo ? 1.2 : 1.0;
+        this.scrapEarned += Math.round(35 * this.player.stats.greed * getStageScrapMultiplier(this.stageId) * diffMult * turboMult);
+        this.callbacks.onPlaySfx('beaconCapture');
+        this.triggerScreenShake(5.0, 0.22);
+        this.triggerWaveAlert('¡BALIZA CAPTURADA — SUMINISTROS ENTREGADOS!');
+        this.supplyBeacon = null;
+        this.beaconSpawnTimer = this.modifiers.turbo ? 100 : 150;
+        this.checkLiveAchievements();
+      }
+    }
+  }
+
   private checkLiveAchievements(): void {
     if (!this.lastSave || !this.callbacks.onAchievementUnlocked) return;
     const simulated: SaveData = {
@@ -634,6 +808,8 @@ export class GameEngine {
       evolutionsCount: this.lastSave.evolutionsCount + this.evolutionsCount,
       totalScrapEarned: this.lastSave.totalScrapEarned + this.scrapEarned,
       maxSurvivalSec: Math.max(this.lastSave.maxSurvivalSec, this.elapsedSec),
+      beaconsCaptured: this.lastSave.beaconsCaptured + this.beaconsCaptured,
+      maxCombo: Math.max(this.lastSave.maxCombo, this.maxCombo),
     };
     const { newlyUnlocked } = evaluateAchievements(simulated);
     for (const notice of newlyUnlocked) {
@@ -647,8 +823,29 @@ export class GameEngine {
     let mx = 0;
     let my = 0;
 
-    // Priority: active touch joystick > analog gamepad > keyboard (normalized diagonal)
-    if (this.joystick && this.joystick.active) {
+    const comboSpeedMult =
+      this.player.comboTier >= 3 ? 1.16 : this.player.comboTier >= 2 ? 1.1 : 1.0;
+    const turboSpeedMult = this.modifiers.turbo ? 1.12 : 1.0;
+    const baseSpeed = BASE_MOVE_SPEED * this.player.stats.moveSpeed * comboSpeedMult * turboSpeedMult;
+
+    if (this.player.dashTimer > 0) {
+      mx = this.dashDirX * 2.8;
+      my = this.dashDirY * 2.8;
+      this.dashGhostTimer -= dt;
+      if (this.dashGhostTimer <= 0) {
+        this.dashGhostTimer = 0.045;
+        this.dashGhosts.push({
+          x: this.player.x,
+          y: this.player.y,
+          facingX: this.dashDirX,
+          facingY: this.dashDirY,
+          life: 0.28,
+          maxLife: 0.28,
+          color: this.characterId === 'kira' ? '#a855f7' : '#38bdf8',
+        });
+      }
+    } else if (this.joystick && this.joystick.active) {
+      // Priority: active touch joystick > analog gamepad > keyboard (normalized diagonal)
       const dx = this.joystick.curX - this.joystick.originX;
       const dy = this.joystick.curY - this.joystick.originY;
       const dist = Math.hypot(dx, dy);
@@ -673,17 +870,22 @@ export class GameEngine {
       }
     }
 
-    const speed = BASE_MOVE_SPEED * this.player.stats.moveSpeed;
-    this.player.vx = mx * speed;
-    this.player.vy = my * speed;
+    this.player.vx = mx * baseSpeed;
+    this.player.vy = my * baseSpeed;
     this.player.x += this.player.vx * dt;
     this.player.y += this.player.vy * dt;
 
-    const halfY = getStageCorridorHalfY(this.stageId);
-    if (halfY !== null) {
+    const bounds = getStageBounds(this.stageId);
+    if (bounds.halfX !== null) {
+      this.player.x = Math.max(
+        -bounds.halfX + this.player.radius,
+        Math.min(bounds.halfX - this.player.radius, this.player.x)
+      );
+    }
+    if (bounds.halfY !== null) {
       this.player.y = Math.max(
-        -halfY + this.player.radius,
-        Math.min(halfY - this.player.radius, this.player.y)
+        -bounds.halfY + this.player.radius,
+        Math.min(bounds.halfY - this.player.radius, this.player.y)
       );
     }
 
@@ -837,6 +1039,27 @@ export class GameEngine {
     this.kills += 1;
     if (enemy.isBoss) this.bossesKilled += 1;
 
+    // Kill-Streak / Frenzy Combo
+    this.player.comboCount += 1;
+    this.player.comboTimer = 4.0;
+    if (this.player.comboCount > this.maxCombo) this.maxCombo = this.player.comboCount;
+    const prevTier = this.player.comboTier;
+    const nextTier: 0 | 1 | 2 | 3 =
+      this.player.comboCount >= 100
+        ? 3
+        : this.player.comboCount >= 50
+        ? 2
+        : this.player.comboCount >= 25
+        ? 1
+        : 0;
+    if (nextTier > prevTier) {
+      this.player.comboTier = nextTier;
+      this.callbacks.onPlaySfx('comboTier');
+      if (nextTier >= 2) {
+        this.triggerWaveAlert(nextTier === 3 ? '¡FRENESÍ MÁXIMO x100!' : '¡RACHA LETAL x50!');
+      }
+    }
+
     // Blood decal
     this.decals.push({
       x: enemy.x,
@@ -876,6 +1099,8 @@ export class GameEngine {
       this.enemySystem.triggerBloaterExplosion(enemy, {
         stageId: this.stageId,
         difficultyId: this.difficultyId,
+        modifiers: this.modifiers,
+        endlessWave: this.endlessWave,
         elapsedSec: this.elapsedSec,
         player: this.player,
         enemies: this.enemies,
@@ -883,6 +1108,7 @@ export class GameEngine {
         projectiles: this.projectiles,
         particles: this.particles,
         decals: this.decals,
+        telegraphs: this.telegraphs,
         enemyHash: this.enemyHash,
         viewportHalfW: this.viewportHalfW,
         viewportHalfH: this.viewportHalfH,
@@ -896,6 +1122,15 @@ export class GameEngine {
 
     // Drops
     if (enemy.type === 'patient_zero') {
+      if (this.modifiers.endless) {
+        this.endlessWave += 1;
+        this.spawnPickup('chest', enemy.x, enemy.y, 1);
+        this.spawnPickup('xp_mega', enemy.x + 24, enemy.y, 65);
+        this.triggerWaveAlert(`¡MODO INFINITO — OLEADA ${this.endlessWave}!`);
+        this.triggerScreenShake(8, 0.35);
+        this.callbacks.onPlaySfx('chestJackpot');
+        return;
+      }
       this.callbacks.onPlaySfx('victory');
       this.finishRun(true);
       return;
@@ -1069,13 +1304,15 @@ export class GameEngine {
       case 'xp_medium':
       case 'xp_large':
       case 'xp_mega': {
-        const gain = p.value * this.player.stats.growth;
+        const turboXpMult = this.modifiers.turbo ? 1.35 : 1.0;
+        const gain = p.value * this.player.stats.growth * turboXpMult;
         this.player.xp += gain;
         while (this.player.xp >= this.player.xpToNext) {
           this.player.xp -= this.player.xpToNext;
           this.player.level += 1;
           this.player.xpToNext = getXpForNextLevel(this.player.level);
           this.pendingLevelUps += 1;
+          this.levelUpFlash = 0.85;
           // Elena gets +10% might every 10 levels
           if (this.characterId === 'elena' && this.player.level % 10 === 0) {
             this.recomputeStats(false);
@@ -1090,7 +1327,8 @@ export class GameEngine {
       }
       case 'scrap': {
         const diffMult = (DIFFICULTIES[this.difficultyId] ?? DIFFICULTIES.normal).scrapMult;
-        const mult = this.player.stats.greed * getStageScrapMultiplier(this.stageId) * diffMult;
+        const turboScrapMult = this.modifiers.turbo ? 1.2 : 1.0;
+        const mult = this.player.stats.greed * getStageScrapMultiplier(this.stageId) * diffMult * turboScrapMult;
         const amount = Math.max(1, Math.round(p.value * mult));
         this.scrapEarned += amount;
         this.callbacks.onPlaySfx('pickupScrap');
@@ -1600,6 +1838,9 @@ export class GameEngine {
       chestsOpened: this.chestsOpened,
       evolutionsCount: this.evolutionsCount,
       maxWeaponLevel: this.maxWeaponLevel,
+      modifiers: { ...this.modifiers },
+      maxCombo: this.maxCombo,
+      beaconsCaptured: this.beaconsCaptured,
       weaponStats,
       newRecord: this.elapsedSec > prevBest,
       unlockedCharacters: [],
@@ -1623,6 +1864,8 @@ export class GameEngine {
       shakeIntensity: this.shakeIntensity,
       empFlash: this.empFlash,
       cryoTimer: this.cryoTimer,
+      levelUpFlash: this.levelUpFlash,
+      modifiers: { ...this.modifiers },
       player: this.player,
       enemies: this.enemies,
       projectiles: this.projectiles,
@@ -1632,6 +1875,9 @@ export class GameEngine {
       particles: this.particles,
       decals: this.decals,
       activeBoss: this.enemySystem.getActiveBoss(),
+      supplyBeacon: this.supplyBeacon,
+      telegraphs: this.telegraphs,
+      dashGhosts: this.dashGhosts,
       touchJoystick: this.joystick ?? undefined,
     };
   }
@@ -1659,6 +1905,16 @@ export class GameEngine {
         : undefined,
       waveAlert: this.waveAlert || undefined,
       muted: this.muted,
+      dashCooldown: this.player.dashCooldown,
+      dashMaxCooldown: this.player.dashMaxCooldown,
+      comboCount: this.player.comboCount,
+      comboTimer: this.player.comboTimer,
+      comboTier: this.player.comboTier,
+      beaconProgress: this.supplyBeacon
+        ? Math.min(1, this.supplyBeacon.progress / Math.max(0.01, this.supplyBeacon.duration))
+        : undefined,
+      modifiers: { ...this.modifiers },
+      endlessWave: this.modifiers.endless ? this.endlessWave : undefined,
     };
   }
 

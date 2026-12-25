@@ -7,6 +7,10 @@ export const SUBWAY_CORRIDOR_HALF_Z = 11.8; // 295 px playable half-width
 export const SUBWAY_WALL_Z = 12.6; // Narrow tunnel wall faces
 export const BIOLAB_CORRIDOR_HALF_Z = 16.8; // 420 px playable half-width
 export const BIOLAB_WALL_Z = 17.6; // Containment wall faces
+export const ROOFTOP_HALF_X = 20.8; // 520 px playable half-width
+export const ROOFTOP_HALF_Z = 16.0; // 400 px playable half-depth
+export const ROOFTOP_RAIL_X = 21.6; // Parapet rail outer X
+export const ROOFTOP_RAIL_Z = 16.8; // Parapet rail outer Z
 
 export type CameraMode = 'isometric' | 'tactical' | 'topdown';
 

@@ -289,21 +289,34 @@ const HIGHWAY_WAVES: WaveDef[] = [
   },
 ];
 
-const HOSPITAL_WAVES: WaveDef[] = HIGHWAY_WAVES.map((w) => ({
-  ...w,
-  spawnInterval: Math.max(0.11, Number((w.spawnInterval * 0.90).toFixed(2))),
-  hpScale: (w.hpScale ?? 1.0) * 1.15,
-  speedScale: (w.speedScale ?? 1.0) * 1.06,
-}));
+const HOSPITAL_WAVES: WaveDef[] = HIGHWAY_WAVES.map((w) => {
+  const pool =
+    w.startSec >= 240 && w.startSec < 900
+      ? [
+          ...w.enemies,
+          ...(w.startSec >= 240 ? [{ type: 'stalker' as const, weight: 2 }] : []),
+          ...(w.startSec >= 420 ? [{ type: 'necro' as const, weight: 1 }] : []),
+        ]
+      : w.enemies;
+  return {
+    ...w,
+    spawnInterval: Math.max(0.11, Number((w.spawnInterval * 0.90).toFixed(2))),
+    enemies: pool,
+    hpScale: (w.hpScale ?? 1.0) * 1.15,
+    speedScale: (w.speedScale ?? 1.0) * 1.06,
+  };
+});
 
 const SUBWAY_WAVES: WaveDef[] = HIGHWAY_WAVES.map((w) => {
   const isBurst = Boolean(w.hordeBurst);
   const fastPool = w.startSec >= 60 && w.startSec < 900
     ? [
         { type: 'runner' as const, weight: 5 },
-        { type: 'hound' as const, weight: 5 },
+        { type: 'hound' as const, weight: 4 },
         { type: 'walker' as const, weight: w.startSec < 240 ? 4 : 1 },
         { type: 'brute' as const, weight: w.startSec >= 240 ? 3 : 1 },
+        { type: 'stalker' as const, weight: w.startSec >= 180 ? 3 : 0 },
+        { type: 'necro' as const, weight: w.startSec >= 360 ? 2 : 0 },
         { type: 'bloater' as const, weight: w.startSec >= 300 ? 2 : 0 },
         { type: 'spitter' as const, weight: w.startSec >= 180 ? 2 : 0 },
       ].filter((e) => e.weight > 0)
@@ -331,6 +344,8 @@ const BIOLAB_WAVES: WaveDef[] = HIGHWAY_WAVES.map((w) => {
         { type: 'spitter' as const, weight: 4 },
         { type: 'bloater' as const, weight: 4 },
         { type: 'brute' as const, weight: w.startSec >= 180 ? 5 : 2 },
+        { type: 'stalker' as const, weight: w.startSec >= 180 ? 3 : 1 },
+        { type: 'necro' as const, weight: w.startSec >= 240 ? 3 : 1 },
         { type: 'runner' as const, weight: 3 },
         { type: 'hound' as const, weight: w.startSec >= 360 ? 3 : 1 },
       ]
@@ -354,14 +369,52 @@ const BIOLAB_WAVES: WaveDef[] = HIGHWAY_WAVES.map((w) => {
   };
 });
 
+const ROOFTOP_WAVES: WaveDef[] = HIGHWAY_WAVES.map((w) => {
+  const isDoubleBoss = w.bossSpawn?.type === 'butcher_boss' && w.startSec >= 300;
+  const elitePool = w.startSec < 900
+    ? [
+        { type: 'runner' as const, weight: 4 },
+        { type: 'stalker' as const, weight: w.startSec >= 60 ? 4 : 2 },
+        { type: 'necro' as const, weight: w.startSec >= 120 ? 3 : 1 },
+        { type: 'brute' as const, weight: w.startSec >= 120 ? 4 : 2 },
+        { type: 'spitter' as const, weight: 3 },
+        { type: 'bloater' as const, weight: w.startSec >= 180 ? 3 : 1 },
+        { type: 'hound' as const, weight: 4 },
+      ]
+    : [
+        { type: 'stalker' as const, weight: 4 },
+        { type: 'necro' as const, weight: 3 },
+        { type: 'brute' as const, weight: 4 },
+        { type: 'runner' as const, weight: 3 },
+      ];
+  return {
+    ...w,
+    spawnInterval: Math.max(0.09, Number((w.spawnInterval * 0.80).toFixed(2))),
+    enemies: elitePool,
+    hpScale: (w.hpScale ?? 1.0) * 1.52,
+    speedScale: (w.speedScale ?? 1.0) * 1.15,
+    bossSpawn: isDoubleBoss
+      ? { type: 'butcher_boss', label: 'Doble Carnicero en Llamas', count: 2 }
+      : w.bossSpawn,
+    hordeBurst: w.hordeBurst
+      ? {
+          type: w.startSec >= 480 ? 'stalker' : 'hound',
+          count: Math.round(w.hordeBurst.count * 1.25),
+          label: w.startSec >= 480 ? '¡ASALTO DE ACECHADORES!' : '¡OLEADA EN LA AZOTEA!',
+        }
+      : undefined,
+  };
+});
+
 export const STAGE_SCRAP_MULTIPLIERS: Record<StageId, number> = {
   highway: 1.0,
   hospital: 1.25,
   subway: 1.45,
   biolab: 1.75,
+  rooftop: 2.0,
 };
 
-export const STAGE_IDS: StageId[] = ['highway', 'hospital', 'subway', 'biolab'];
+export const STAGE_IDS: StageId[] = ['highway', 'hospital', 'subway', 'biolab', 'rooftop'];
 
 export const STAGES: Record<StageId, StageDef> = {
   highway: {
@@ -413,6 +466,19 @@ export const STAGES: Record<StageId, StageDef> = {
     floorAccent: '#84cc16',
     unlockAchievementId: 'chaos_alchemist',
     waves: BIOLAB_WAVES,
+  },
+  rooftop: {
+    id: 'rooftop',
+    name: 'Helipuerto en Llamas',
+    subtitle: 'Azotea élite · Chatarra ×2.0',
+    description: 'Arena elevada rodeada de llamas, acechadores e invocadores. Extracción final bajo asedio.',
+    targetDurationSec: 900,
+    themeColor: '#f97316',
+    floorPrimary: '#222630',
+    floorSecondary: '#1a1e26',
+    floorAccent: '#f59e0b',
+    unlockAchievementId: 'rooftop_escape',
+    waves: ROOFTOP_WAVES,
   },
 };
 

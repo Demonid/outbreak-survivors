@@ -2,6 +2,7 @@ import { getEnemyById } from '../data/enemies';
 import { DIFFICULTIES, getStageById } from '../data/waves';
 import type {
   BarrelEntity,
+  DangerTelegraph,
   DifficultyId,
   EnemyEntity,
   EnemyTypeId,
@@ -9,6 +10,7 @@ import type {
   Particle,
   PlayerEntity,
   ProjectileEntity,
+  RunModifiers,
   StageId,
   WaveDef,
 } from '../types';
@@ -17,6 +19,8 @@ import { SpatialHash } from './spatialHash';
 export interface EnemySystemContext {
   stageId: StageId;
   difficultyId: DifficultyId;
+  modifiers: RunModifiers;
+  endlessWave: number;
   elapsedSec: number;
   player: PlayerEntity;
   enemies: EnemyEntity[];
@@ -24,6 +28,7 @@ export interface EnemySystemContext {
   projectiles: ProjectileEntity[];
   particles: Particle[];
   decals: FloorDecal[];
+  telegraphs: DangerTelegraph[];
   enemyHash: SpatialHash<EnemyEntity>;
   viewportHalfW: number;
   viewportHalfH: number;
@@ -39,22 +44,29 @@ const SPAWN_MARGIN = 110;
 const DESPAWN_DIST = 1180;
 const MAX_BARRELS = 10;
 
-export function getStageCorridorHalfY(stageId: StageId): number | null {
+export function getStageBounds(stageId: StageId): { halfX: number | null; halfY: number | null } {
   switch (stageId) {
     case 'hospital':
-      return 340;
+      return { halfX: null, halfY: 340 };
     case 'subway':
-      return 295;
+      return { halfX: null, halfY: 295 };
     case 'biolab':
-      return 420;
+      return { halfX: null, halfY: 420 };
+    case 'rooftop':
+      return { halfX: 520, halfY: 400 };
     default:
-      return null;
+      return { halfX: null, halfY: null };
   }
+}
+
+export function getStageCorridorHalfY(stageId: StageId): number | null {
+  return getStageBounds(stageId).halfY;
 }
 
 export class EnemySystem {
   private spawnTimer = 0.25;
   private barrelTimer = 3.5;
+  private endlessBossTimer = 120;
   private triggeredBossWaves = new Set<number>();
   private triggeredBurstWaves = new Set<number>();
   private finalBossSpawned = false;
@@ -68,12 +80,24 @@ export class EnemySystem {
   reset(): void {
     this.spawnTimer = 0.25;
     this.barrelTimer = 3.0;
+    this.endlessBossTimer = 120;
     this.triggeredBossWaves.clear();
     this.triggeredBurstWaves.clear();
     this.triggeredMiniBossTimes.clear();
     this.triggeredRings.clear();
     this.finalBossSpawned = false;
     this.activeBossRef = null;
+  }
+
+  public spawnEndlessBoss(ctx: EnemySystemContext): void {
+    const label =
+      ctx.endlessWave % 2 === 0
+        ? `Paciente Cero Ω (Oleada ${ctx.endlessWave})`
+        : `Carnicero Alfa (Oleada ${ctx.endlessWave})`;
+    const type: EnemyTypeId = ctx.endlessWave % 2 === 0 ? 'patient_zero' : 'butcher_boss';
+    this.spawnBoss(type, label, ctx);
+    this.spawnEncirclementRing('stalker', 14 + Math.min(18, ctx.endlessWave * 2), ctx);
+    this.endlessBossTimer = 120;
   }
 
   getActiveBoss(): EnemyEntity | null {
@@ -139,10 +163,18 @@ export class EnemySystem {
       }
     }
 
-    // Safety guarantee: final boss at 15:00
+    // Safety guarantee: final boss at target duration (or turbo clock)
     if (ctx.elapsedSec >= stage.targetDurationSec && !this.finalBossSpawned) {
       this.finalBossSpawned = true;
       this.spawnBoss('patient_zero', 'Paciente Cero', ctx);
+    }
+
+    // Endless mode extra bosses every 120s after final boss
+    if (ctx.modifiers.endless && this.finalBossSpawned && !this.getActiveBoss()) {
+      this.endlessBossTimer -= dt;
+      if (this.endlessBossTimer <= 0) {
+        this.spawnEndlessBoss(ctx);
+      }
     }
 
     // 2. Destructible barrels / crates spawning
@@ -214,28 +246,43 @@ export class EnemySystem {
   private computeScaledHp(baseHp: number, ctx: EnemySystemContext, waveScale = 1): number {
     const diff = DIFFICULTIES[ctx.difficultyId] ?? DIFFICULTIES.normal;
     const elapsedMin = ctx.elapsedSec / 60;
+    const endlessMult = ctx.endlessWave > 1 ? 1 + (ctx.endlessWave - 1) * 0.35 : 1;
     const mult =
       (1 + elapsedMin * 0.22 + Math.max(0, elapsedMin - 7) * 0.14) *
       (1 + ctx.player.level * 0.04) *
       diff.enemyHpMult *
+      endlessMult *
       waveScale;
     return Math.round(baseHp * mult);
   }
 
   private clampToStage(x: number, y: number, radius: number, stageId: StageId): { x: number; y: number } {
-    const halfY = getStageCorridorHalfY(stageId);
-    if (halfY !== null) {
-      const clampedY = Math.max(-halfY + radius, Math.min(halfY - radius, y));
-      return { x, y: clampedY };
+    const bounds = getStageBounds(stageId);
+    let cx = x;
+    let cy = y;
+    if (bounds.halfX !== null) {
+      cx = Math.max(-bounds.halfX + radius, Math.min(bounds.halfX - radius, cx));
     }
-    return { x, y };
+    if (bounds.halfY !== null) {
+      cy = Math.max(-bounds.halfY + radius, Math.min(bounds.halfY - radius, cy));
+    }
+    return { x: cx, y: cy };
   }
 
   private getSpawnPosition(ctx: EnemySystemContext, forcedAngle?: number): { x: number; y: number } {
     const rx = Math.max(460, ctx.viewportHalfW + SPAWN_MARGIN);
     const ry = Math.max(320, ctx.viewportHalfH + SPAWN_MARGIN);
-    const halfY = getStageCorridorHalfY(ctx.stageId);
-    if (halfY !== null) {
+    const bounds = getStageBounds(ctx.stageId);
+    if (bounds.halfX !== null && bounds.halfY !== null) {
+      // Enclosed rooftop helipad: spawn along the perimeter inside the railings
+      const side = Math.floor(Math.random() * 4);
+      const pad = 28;
+      if (side === 0) return { x: -bounds.halfX + pad, y: (Math.random() * 2 - 1) * (bounds.halfY - pad) };
+      if (side === 1) return { x: bounds.halfX - pad, y: (Math.random() * 2 - 1) * (bounds.halfY - pad) };
+      if (side === 2) return { x: (Math.random() * 2 - 1) * (bounds.halfX - pad), y: -bounds.halfY + pad };
+      return { x: (Math.random() * 2 - 1) * (bounds.halfX - pad), y: bounds.halfY - pad };
+    }
+    if (bounds.halfY !== null) {
       // Spawn predominantly from left/right ends of corridor stages
       const side =
         forcedAngle !== undefined
@@ -246,7 +293,7 @@ export class EnemySystem {
           ? -1
           : 1;
       const x = ctx.player.x + side * (rx + Math.random() * 110);
-      const y = -halfY + 26 + Math.random() * (halfY * 2 - 52);
+      const y = -bounds.halfY + 26 + Math.random() * (bounds.halfY * 2 - 52);
       return { x, y };
     }
     const angle = forcedAngle ?? Math.random() * Math.PI * 2;
@@ -265,9 +312,10 @@ export class EnemySystem {
   ): EnemyEntity {
     const def = getEnemyById(type);
     const diff = DIFFICULTIES[ctx.difficultyId] ?? DIFFICULTIES.normal;
+    const turboSpeed = ctx.modifiers.turbo ? 1.12 : 1.0;
     const clamped = this.clampToStage(x, y, def.radius, ctx.stageId);
     const hp = this.computeScaledHp(def.hp, ctx, wave?.hpScale ?? 1);
-    const speed = def.speed * (wave?.speedScale ?? 1) * diff.enemySpeedMult;
+    const speed = def.speed * (wave?.speedScale ?? 1) * diff.enemySpeedMult * turboSpeed;
     const damage = Math.max(1, Math.round(def.damage * diff.enemyDamageMult));
 
     const enemy: EnemyEntity = {
@@ -291,6 +339,10 @@ export class EnemySystem {
       attackTimer:
         type === 'spitter'
           ? 1.8 + Math.random() * 1.4
+          : type === 'stalker'
+          ? 2.2 + Math.random() * 1.2
+          : type === 'necro'
+          ? 3.8 + Math.random() * 1.4
           : type === 'patient_zero'
           ? 3.2
           : type === 'butcher_boss'
@@ -457,22 +509,94 @@ export class EnemySystem {
           }
         }
 
-        // Boss polish: Butcher Hazmat brief rush charge
+        // Stalker: periodic stealth lunge burst with speed surge
+        if (e.type === 'stalker') {
+          e.attackTimer -= dt;
+          if (e.attackTimer <= 0 && dist < 340) {
+            e.attackTimer = 2.8 + Math.random() * 1.2;
+            e.vx += dirX * 320;
+            e.vy += dirY * 320;
+            ctx.particles.push({
+              x: e.x,
+              y: e.y,
+              vx: -dirX * 50,
+              vy: -dirY * 50,
+              size: 6,
+              color: '#a855f7',
+              life: 0.25,
+              maxLife: 0.25,
+            });
+          }
+        }
+
+        // Necro: pauses at mid-range, emits emerald telegraph circle, summons 3 fast walkers
+        if (e.type === 'necro') {
+          if (dist < 280) moveFactor = 0.1;
+          e.attackTimer -= dt;
+          if (e.attackTimer <= 0 && dist < 560 && ctx.enemies.length < MAX_ACTIVE_ENEMIES - 3) {
+            e.attackTimer = 6.2 + Math.random() * 1.6;
+            ctx.telegraphs.push({
+              uid: ctx.nextUid(),
+              x: e.x,
+              y: e.y,
+              radius: 68,
+              life: 0.75,
+              maxLife: 0.75,
+              color: '#10b981',
+              kind: 'circle',
+            });
+            for (let k = 0; k < 3; k++) {
+              const a = (k / 3) * Math.PI * 2 + Math.random();
+              const sx = e.x + Math.cos(a) * 44;
+              const sy = e.y + Math.sin(a) * 44;
+              const summoned = this.createEnemy('runner', sx, sy, ctx);
+              summoned.hp = Math.round(summoned.hp * 0.75);
+              summoned.maxHp = summoned.hp;
+              ctx.enemies.push(summoned);
+            }
+            ctx.onPlaySfx('necroSummon');
+          }
+        }
+
+        // Boss polish: Butcher Hazmat rush charge with lane telegraph
         if (e.type === 'butcher_boss') {
           e.attackTimer -= dt;
-          if (e.attackTimer <= 0 && dist < 440) {
+          if (e.attackTimer <= 0 && dist < 460) {
             e.attackTimer = 4.6;
-            e.vx += dirX * 260;
-            e.vy += dirY * 260;
+            ctx.telegraphs.push({
+              uid: ctx.nextUid(),
+              x: e.x,
+              y: e.y,
+              radius: 30,
+              life: 0.55,
+              maxLife: 0.55,
+              color: '#ef4444',
+              kind: 'line',
+              angle: Math.atan2(dirY, dirX),
+              length: 250,
+            });
+            e.vx += dirX * 300;
+            e.vy += dirY * 300;
+            ctx.onPlaySfx('bossTelegraph');
             ctx.onScreenShake(3.2, 0.14);
           }
         }
 
-        // Boss polish: Patient Zero periodic radial 8-way acid burst
+        // Boss polish: Patient Zero periodic radial 8-way acid burst + danger telegraph
         if (e.type === 'patient_zero') {
           e.attackTimer -= dt;
           if (e.attackTimer <= 0) {
             e.attackTimer = 3.8;
+            ctx.telegraphs.push({
+              uid: ctx.nextUid(),
+              x: e.x,
+              y: e.y,
+              radius: 135,
+              life: 0.55,
+              maxLife: 0.55,
+              color: '#ef4444',
+              kind: 'circle',
+            });
             const acidSpeed = 240;
             for (let k = 0; k < 8; k++) {
               const a = (k / 8) * Math.PI * 2 + this.elapsedOrAnim(e);
@@ -495,6 +619,7 @@ export class EnemySystem {
                 knockback: 0,
               });
             }
+            ctx.onPlaySfx('bossTelegraph');
             ctx.onScreenShake(4.0, 0.18);
           }
         }
@@ -539,10 +664,9 @@ export class EnemySystem {
         }
       }
 
-      const halfY = getStageCorridorHalfY(ctx.stageId);
-      if (halfY !== null) {
-        e.y = Math.max(-halfY + e.radius, Math.min(halfY - e.radius, e.y));
-      }
+      const clamped = this.clampToStage(e.x, e.y, e.radius, ctx.stageId);
+      e.x = clamped.x;
+      e.y = clamped.y;
     }
   }
 
@@ -590,6 +714,16 @@ export class EnemySystem {
    */
   triggerBloaterExplosion(enemy: EnemyEntity, ctx: EnemySystemContext): void {
     const blastRadius = 82;
+    ctx.telegraphs.push({
+      uid: ctx.nextUid(),
+      x: enemy.x,
+      y: enemy.y,
+      radius: blastRadius,
+      life: 0.4,
+      maxLife: 0.4,
+      color: '#84cc16',
+      kind: 'circle',
+    });
     ctx.decals.push({
       x: enemy.x,
       y: enemy.y,

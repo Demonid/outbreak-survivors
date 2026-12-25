@@ -10,6 +10,7 @@ export interface GamepadCallbacks {
   onInputActive?: (label: string) => void;
   onCutsceneAdvance?: () => void;
   onCutsceneSkip?: () => void;
+  onDash?: () => void;
 }
 
 type NavDirection = 'up' | 'down' | 'left' | 'right' | null;
@@ -26,7 +27,9 @@ const BTN_A = 0;
 const BTN_B = 1;
 const BTN_X = 2;
 const BTN_Y = 3;
+const BTN_LB = 4;
 const BTN_RB = 5;
+const BTN_RT = 7;
 const BTN_BACK = 8;
 const BTN_START = 9;
 const BTN_DPAD_UP = 12;
@@ -121,7 +124,9 @@ export class GamepadManager {
     const bPressed = justPressed(BTN_B);
     const xPressed = justPressed(BTN_X);
     const yPressed = justPressed(BTN_Y);
+    const lbPressed = justPressed(BTN_LB);
     const rbPressed = justPressed(BTN_RB);
+    const rtPressed = justPressed(BTN_RT);
     const backPressed = justPressed(BTN_BACK);
     const startPressed = justPressed(BTN_START);
 
@@ -130,7 +135,9 @@ export class GamepadManager {
       bPressed ||
       xPressed ||
       yPressed ||
+      lbPressed ||
       rbPressed ||
+      rtPressed ||
       backPressed ||
       startPressed ||
       justPressed(BTN_DPAD_UP) ||
@@ -161,6 +168,9 @@ export class GamepadManager {
       }
       if (backPressed) {
         this.callbacks.onToggleMute();
+      }
+      if (aPressed || lbPressed || rtPressed) {
+        this.callbacks.onDash?.();
       }
     } else if (phase === 'cutscene') {
       this.clearFocusElement();

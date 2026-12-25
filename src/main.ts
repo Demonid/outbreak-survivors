@@ -13,6 +13,7 @@ import {
   markStorySeen,
   recordRunResult,
   refundAllUpgrades,
+  setGraphicsQuality,
   setMuted,
   setStoryEnabled,
   unlockCharacter,
@@ -23,7 +24,9 @@ import type {
   CharacterId,
   DifficultyId,
   GamePhase,
+  GraphicsQuality,
   RenderState,
+  RunModifiers,
   SaveData,
   StageId,
   StoryScene,
@@ -97,6 +100,7 @@ function bootstrap(): void {
       throw new Error('Missing #overlay-canvas for 3D overlay.');
     }
     renderer3d = new Renderer3D(canvas, overlayCanvas, atlas);
+    renderer3d.setGraphicsQuality(save.graphicsQuality);
     renderer = renderer3d;
     renderMode = '3d';
   } catch (err) {
@@ -118,6 +122,7 @@ function bootstrap(): void {
       get: () => ({
         mode: renderMode,
         cameraMode: renderer3d ? renderer3d.getCameraMode() : null,
+        graphicsQuality: save.graphicsQuality,
       }),
     });
   } catch {
@@ -198,6 +203,26 @@ function bootstrap(): void {
       case 'gameOver':
         sound.playGameOver();
         break;
+      case 'dash':
+        sound.playDash();
+        haptics.pulse('hit');
+        break;
+      case 'comboTier':
+        sound.playComboTier(Math.max(1, engine.getRenderState().player.comboTier));
+        break;
+      case 'beaconTick':
+        sound.playBeaconTick();
+        break;
+      case 'beaconCapture':
+        sound.playBeaconCapture();
+        haptics.pulse('chest');
+        break;
+      case 'bossTelegraph':
+        sound.playBossTelegraph();
+        break;
+      case 'necroSummon':
+        sound.playNecroSummon();
+        break;
       case 'uiClick':
         sound.playUiClick();
         break;
@@ -225,6 +250,7 @@ function bootstrap(): void {
   const playCutscene = (scene: StoryScene, onComplete: () => void): void => {
     cutsceneActive = true;
     cutsceneStageId = scene.stageId;
+    sound.setBossMusic(false);
     sound.stopMusic();
     sound.startBriefingMusic();
     renderer3d?.setCutsceneMode(true);
@@ -240,6 +266,32 @@ function bootstrap(): void {
       ui.setSaveData(save);
       onComplete();
     });
+  };
+
+  const QUALITY_ORDER: GraphicsQuality[] = ['high', 'medium', 'low'];
+  const QUALITY_LABELS: Record<GraphicsQuality, string> = {
+    high: 'ALTA',
+    medium: 'MEDIA',
+    low: 'BAJA',
+  };
+
+  const cycleQuality = (): void => {
+    const idx = QUALITY_ORDER.indexOf(save.graphicsQuality);
+    const next: GraphicsQuality = QUALITY_ORDER[(idx + 1) % QUALITY_ORDER.length];
+    save = setGraphicsQuality(save, next);
+    renderer3d?.setGraphicsQuality(next);
+    ui.setGraphicsQuality(next);
+    ui.setSaveData(save);
+    sound.unlock();
+    sound.playUiClick();
+    if (engine.getPhase() !== 'menu') {
+      ui.showWaveAlert(`CALIDAD: ${QUALITY_LABELS[next]}`);
+    }
+  };
+
+  const triggerDash = (): void => {
+    if (cutsceneActive || engine.getPhase() !== 'playing') return;
+    engine.triggerDash();
   };
 
   const cycleCamera = (): void => {
@@ -275,6 +327,7 @@ function bootstrap(): void {
         ui.showPause(ps.stats, ps.weapons, ps.passives);
       }
     } else if (phase === 'menu') {
+      sound.setBossMusic(false);
       sound.stopMusic();
       if (!cutsceneActive) {
         sound.stopBriefingMusic();
@@ -285,6 +338,7 @@ function bootstrap(): void {
       joystickState = null;
       engine.setPointerJoystick(null);
     } else if (phase === 'gameover' || phase === 'victory') {
+      sound.setBossMusic(false);
       sound.stopMusic();
       void android.releaseWakeLock();
       lastBossUid = null;
@@ -312,6 +366,8 @@ function bootstrap(): void {
         evolutionsCount: summary.evolutionsCount,
         maxLevelReached: summary.level,
         maxWeaponLevelReached: summary.maxWeaponLevel,
+        beaconsCaptured: summary.beaconsCaptured,
+        maxCombo: summary.maxCombo,
       });
       save = updatedSave;
 
@@ -368,21 +424,27 @@ function bootstrap(): void {
     uiRoot,
     atlas,
     {
-      onStartRun: (characterId: CharacterId, stageId: StageId, difficultyId?: DifficultyId) => {
+      onStartRun: (
+        characterId: CharacterId,
+        stageId: StageId,
+        difficultyId?: DifficultyId,
+        modifiers?: RunModifiers
+      ) => {
         runUnlockedNotices = [];
         runUnlockedIds.clear();
         lastBossUid = null;
         activeRunCharId = characterId;
         cutsceneCharId = characterId;
         const resolvedDiff = difficultyId ?? ui.getSelectedDifficulty();
+        const resolvedMods: RunModifiers = modifiers ?? ui.getSelectedModifiers();
         sound.unlock();
         sound.playUiClick();
         if (save.storyEnabled) {
           playCutscene(getStageIntroScene(stageId, characterId), () => {
-            engine.startRun(characterId, stageId, save, resolvedDiff);
+            engine.startRun(characterId, stageId, save, resolvedDiff, resolvedMods);
           });
         } else {
-          engine.startRun(characterId, stageId, save, resolvedDiff);
+          engine.startRun(characterId, stageId, save, resolvedDiff, resolvedMods);
         }
       },
       onToggleStory: () => {
@@ -474,6 +536,8 @@ function bootstrap(): void {
       syncMute(!save.muted);
     },
     onCycleCamera: cycleCamera,
+    onCycleQuality: cycleQuality,
+    onDash: triggerDash,
     onToggleFullscreen: () => {
       sound.unlock();
       sound.playUiClick();
@@ -536,6 +600,9 @@ function bootstrap(): void {
     onCycleCamera: () => {
       cycleCamera();
     },
+    onDash: () => {
+      triggerDash();
+    },
     onToggleMute: () => {
       sound.unlock();
       syncMute(!save.muted);
@@ -589,6 +656,7 @@ function bootstrap(): void {
   android.onInstallAvailabilityChange((available) => ui.setInstallAvailable(available));
 
   // Initial state sync
+  ui.setGraphicsQuality(save.graphicsQuality);
   ui.setInputHintMode(currentInputMode);
   ui.setSaveData(save);
   ui.setPhase('menu');
@@ -676,6 +744,17 @@ function bootstrap(): void {
 
     if (e.code === 'KeyC' && !e.repeat && !cutsceneActive && engine.getPhase() === 'playing') {
       cycleCamera();
+      return;
+    }
+
+    if (
+      (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') &&
+      !e.repeat &&
+      !cutsceneActive &&
+      engine.getPhase() === 'playing'
+    ) {
+      e.preventDefault();
+      triggerDash();
       return;
     }
 
@@ -806,9 +885,9 @@ function bootstrap(): void {
           ...baseState,
           stageId,
           elapsedSec: now / 1000,
-          cameraX: (now / 1000) * 28,
+          cameraX: stageId === 'rooftop' ? Math.sin((now / 1000) * 0.2) * 80 : (now / 1000) * 28,
           cameraY:
-            stageId === 'hospital' || stageId === 'subway' || stageId === 'biolab'
+            stageId === 'hospital' || stageId === 'subway' || stageId === 'biolab' || stageId === 'rooftop'
               ? Math.sin((now / 1000) * 0.25) * 35
               : (now / 1000) * 10,
         });
@@ -816,7 +895,9 @@ function bootstrap(): void {
     } else {
       engine.update(rawDt);
       const rs = engine.getRenderState();
-      if (phase === 'playing' && rs.activeBoss && !rs.activeBoss.dead && rs.activeBoss.uid !== lastBossUid) {
+      const hasLiveBoss = Boolean(rs.activeBoss && !rs.activeBoss.dead);
+      sound.setBossMusic(phase === 'playing' && hasLiveBoss);
+      if (phase === 'playing' && hasLiveBoss && rs.activeBoss && rs.activeBoss.uid !== lastBossUid) {
         lastBossUid = rs.activeBoss.uid;
         ui.showRadioCallout(getBossCallout(rs.activeBoss.type, activeRunCharId));
       }

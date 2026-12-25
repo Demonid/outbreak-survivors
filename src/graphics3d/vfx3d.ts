@@ -3,10 +3,13 @@
 
 import * as THREE from 'three';
 import type {
+  DangerTelegraph,
+  DashGhost,
   EnemyEntity,
   Particle,
   ProjectileEntity,
   RenderState,
+  SupplyBeaconEntity,
 } from '../game/types';
 import {
   WORLD_SCALE,
@@ -35,9 +38,15 @@ const POOL_RAIL_BEAMS = 16;
 const POOL_GRENADES = 20;
 const POOL_NUKES = 12;
 const POOL_BOSS_RINGS = 6;
+const POOL_TELE_CIRCLES = 16;
+const POOL_TELE_LINES = 8;
+const POOL_DASH_GHOSTS = 12;
+const BEACON_SEGMENTS = 24;
 
 const LIGHTNING_HEIGHT = 14;
 const NUKE_LASER_HEIGHT = 18;
+const BEACON_BEAM_HEIGHT = 16;
+const LEVELUP_BEAM_HEIGHT = 20;
 const LIGHTNING_SEGMENTS = 9;
 const PARTICLE_GRAVITY = 14.0;
 
@@ -160,6 +169,57 @@ interface NukeRig {
   domeMat: THREE.MeshBasicMaterial;
   innerDome: THREE.Mesh;
   innerDomeMat: THREE.MeshBasicMaterial;
+  ring: THREE.Mesh;
+  ringMat: THREE.MeshBasicMaterial;
+}
+
+interface BeaconRig {
+  group: THREE.Group;
+  beamCore: THREE.Mesh;
+  beamOuter: THREE.Mesh;
+  beamCoreMat: THREE.MeshBasicMaterial;
+  beamOuterMat: THREE.MeshBasicMaterial;
+  holoCage: THREE.Mesh;
+  holoCageMat: THREE.MeshBasicMaterial;
+  crystal: THREE.Mesh;
+  crystalMat: THREE.MeshBasicMaterial;
+  captureRing: THREE.Mesh;
+  captureRingMat: THREE.MeshBasicMaterial;
+  captureFill: THREE.Mesh;
+  captureFillMat: THREE.MeshBasicMaterial;
+  progressSegs: THREE.InstancedMesh;
+}
+
+interface TelegraphCircleRig {
+  group: THREE.Group;
+  fill: THREE.Mesh;
+  fillMat: THREE.MeshBasicMaterial;
+  outerRing: THREE.Mesh;
+  outerMat: THREE.MeshBasicMaterial;
+  innerWave: THREE.Mesh;
+  innerMat: THREE.MeshBasicMaterial;
+}
+
+interface TelegraphLineRig {
+  group: THREE.Group;
+  strip: THREE.Mesh;
+  stripMat: THREE.MeshBasicMaterial;
+  edgeL: THREE.Mesh;
+  edgeR: THREE.Mesh;
+  edgeMat: THREE.MeshBasicMaterial;
+}
+
+interface DashGhostRig {
+  group: THREE.Group;
+  mat: THREE.MeshBasicMaterial;
+}
+
+interface LevelUpBeamRig {
+  group: THREE.Group;
+  core: THREE.Mesh;
+  outer: THREE.Mesh;
+  coreMat: THREE.MeshBasicMaterial;
+  outerMat: THREE.MeshBasicMaterial;
   ring: THREE.Mesh;
   ringMat: THREE.MeshBasicMaterial;
 }
@@ -343,6 +403,11 @@ export class Vfx3D {
   private readonly grenadePool: GrenadeRig[] = [];
   private readonly nukePool: NukeRig[] = [];
   private readonly bossRingPool: BossRingRig[] = [];
+  private readonly teleCirclePool: TelegraphCircleRig[] = [];
+  private readonly teleLinePool: TelegraphLineRig[] = [];
+  private readonly dashGhostPool: DashGhostRig[] = [];
+  private readonly beaconRig: BeaconRig;
+  private readonly levelUpBeam: LevelUpBeamRig;
 
   // Per-particle 3D launch state
   private readonly particleMeta = new WeakMap<Particle, ParticleMeta>();
@@ -363,6 +428,10 @@ export class Vfx3D {
   private readonly fireLightList: ProjectileEntity[] = [];
   private readonly bossLightList: EnemyEntity[] = [];
   private flameLightSample: ProjectileEntity | null = null;
+  private beaconLightTarget: SupplyBeaconEntity | null = null;
+  private levelUpFlashAmount = 0;
+  private playerWorldX = 0;
+  private playerWorldZ = 0;
 
   // Color constants
   private readonly colWhite = new THREE.Color(0xffffff);
@@ -1169,6 +1238,271 @@ export class Vfx3D {
       this.root.add(group);
       this.nukePool.push({ group, laserCore, laserGlow, laserCoreMat, laserGlowMat, dome, domeMat, innerDome, innerDomeMat, ring, ringMat });
     }
+
+    // --- Overhaul VFX: Supply Beacon, Telegraphs, Dash Ghosts, Level-Up Pillar ---
+    const beaconBeamCoreGeo = this.trackGeo(new THREE.CylinderGeometry(0.18, 0.26, BEACON_BEAM_HEIGHT, 10, 1, true));
+    beaconBeamCoreGeo.translate(0, BEACON_BEAM_HEIGHT * 0.5, 0);
+    const beaconBeamOuterGeo = this.trackGeo(new THREE.CylinderGeometry(0.45, 0.72, BEACON_BEAM_HEIGHT, 12, 1, true));
+    beaconBeamOuterGeo.translate(0, BEACON_BEAM_HEIGHT * 0.5, 0);
+    const beaconCageGeo = this.trackGeo(new THREE.CylinderGeometry(0.62, 0.62, 3.2, 6, 1, true));
+    beaconCageGeo.translate(0, 1.8, 0);
+    const beaconBaseGeo = this.trackGeo(new THREE.CylinderGeometry(0.55, 0.68, 0.28, 8));
+    const beaconCrystalGeo = this.trackGeo(new THREE.OctahedronGeometry(0.32, 0));
+    const beaconRingGeo = this.trackGeo(new THREE.RingGeometry(0.93, 1.0, 48));
+    beaconRingGeo.rotateX(-Math.PI * 0.5);
+    const beaconSegGeo = this.trackGeo(new THREE.BoxGeometry(0.14, 0.04, 0.28));
+
+    const beaconGroup = new THREE.Group();
+    beaconGroup.visible = false;
+    const beaconBaseMat = this.trackMat(new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      metalness: 0.72,
+      roughness: 0.36,
+    }));
+    const beaconBase = new THREE.Mesh(beaconBaseGeo, beaconBaseMat);
+    beaconBase.position.y = 0.14;
+    const crystalMat = this.trackMat(new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      transparent: true,
+      opacity: 0.95,
+    }));
+    const crystal = new THREE.Mesh(beaconCrystalGeo, crystalMat);
+    crystal.position.y = 0.78;
+    const beamCoreMat = this.trackMat(new THREE.MeshBasicMaterial({
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 0.55,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }));
+    const beamCore = new THREE.Mesh(beaconBeamCoreGeo, beamCoreMat);
+    beamCore.frustumCulled = false;
+    const beamOuterMat = this.trackMat(new THREE.MeshBasicMaterial({
+      color: 0x06b6d4,
+      transparent: true,
+      opacity: 0.24,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }));
+    const beamOuter = new THREE.Mesh(beaconBeamOuterGeo, beamOuterMat);
+    beamOuter.frustumCulled = false;
+    const holoCageMat = this.trackMat(new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.45,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }));
+    const holoCage = new THREE.Mesh(beaconCageGeo, holoCageMat);
+    holoCage.frustumCulled = false;
+    const captureRingMat = this.trackMat(new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }));
+    const captureRing = new THREE.Mesh(beaconRingGeo, captureRingMat);
+    captureRing.position.y = 0.045;
+    const captureFillMat = this.trackMat(new THREE.MeshBasicMaterial({
+      color: 0x06b6d4,
+      transparent: true,
+      opacity: 0.12,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }));
+    const captureFill = new THREE.Mesh(unitCircleGeo, captureFillMat);
+    captureFill.position.y = 0.036;
+    const progressSegMat = this.trackMat(new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }));
+    const progressSegs = new THREE.InstancedMesh(beaconSegGeo, progressSegMat, BEACON_SEGMENTS);
+    configureDynamicInstanced(progressSegs, BEACON_SEGMENTS);
+    beaconGroup.add(beaconBase, crystal, beamOuter, beamCore, holoCage, captureFill, captureRing, progressSegs);
+    this.root.add(beaconGroup);
+    this.beaconRig = {
+      group: beaconGroup,
+      beamCore,
+      beamOuter,
+      beamCoreMat,
+      beamOuterMat,
+      holoCage,
+      holoCageMat,
+      crystal,
+      crystalMat,
+      captureRing,
+      captureRingMat,
+      captureFill,
+      captureFillMat,
+      progressSegs,
+    };
+
+    // Ground danger telegraphs (circles & boss dash lanes)
+    const teleRingGeo = this.trackGeo(new THREE.RingGeometry(0.88, 1.0, 32));
+    teleRingGeo.rotateX(-Math.PI * 0.5);
+    for (let i = 0; i < POOL_TELE_CIRCLES; i++) {
+      const group = new THREE.Group();
+      group.visible = false;
+      const fillMat = this.trackMat(new THREE.MeshBasicMaterial({
+        color: 0xef4444,
+        transparent: true,
+        opacity: 0.16,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }));
+      const outerMat = this.trackMat(new THREE.MeshBasicMaterial({
+        color: 0xef4444,
+        transparent: true,
+        opacity: 0.78,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }));
+      const innerMat = this.trackMat(new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.55,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }));
+      const fill = new THREE.Mesh(unitCircleGeo, fillMat);
+      fill.position.y = 0.036;
+      const outerRing = new THREE.Mesh(teleRingGeo, outerMat);
+      outerRing.position.y = 0.042;
+      const innerWave = new THREE.Mesh(teleRingGeo, innerMat);
+      innerWave.position.y = 0.046;
+      group.add(fill, outerRing, innerWave);
+      this.root.add(group);
+      this.teleCirclePool.push({ group, fill, fillMat, outerRing, outerMat, innerWave, innerMat });
+    }
+
+    const teleStripGeo = this.trackGeo(new THREE.PlaneGeometry(1, 1));
+    teleStripGeo.rotateX(-Math.PI * 0.5);
+    teleStripGeo.translate(0.5, 0, 0);
+    const teleEdgeGeo = this.trackGeo(new THREE.PlaneGeometry(1, 0.09));
+    teleEdgeGeo.rotateX(-Math.PI * 0.5);
+    teleEdgeGeo.translate(0.5, 0, 0);
+    for (let i = 0; i < POOL_TELE_LINES; i++) {
+      const group = new THREE.Group();
+      group.visible = false;
+      const stripMat = this.trackMat(new THREE.MeshBasicMaterial({
+        color: 0xef4444,
+        transparent: true,
+        opacity: 0.28,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }));
+      const edgeMat = this.trackMat(new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }));
+      const strip = new THREE.Mesh(teleStripGeo, stripMat);
+      strip.position.y = 0.04;
+      const edgeL = new THREE.Mesh(teleEdgeGeo, edgeMat);
+      edgeL.position.set(0, 0.044, -0.5);
+      const edgeR = new THREE.Mesh(teleEdgeGeo, edgeMat);
+      edgeR.position.set(0, 0.044, 0.5);
+      group.add(strip, edgeL, edgeR);
+      this.root.add(group);
+      this.teleLinePool.push({ group, strip, stripMat, edgeL, edgeR, edgeMat });
+    }
+
+    // Translucent cyan/lime dash afterimage silhouettes
+    const ghostTorsoGeo = this.trackGeo(new THREE.BoxGeometry(0.46, 0.62, 0.28));
+    const ghostHeadGeo = this.trackGeo(new THREE.BoxGeometry(0.32, 0.32, 0.32));
+    const ghostLegGeo = this.trackGeo(new THREE.BoxGeometry(0.18, 0.48, 0.2));
+    for (let i = 0; i < POOL_DASH_GHOSTS; i++) {
+      const group = new THREE.Group();
+      group.visible = false;
+      const mat = this.trackMat(new THREE.MeshBasicMaterial({
+        color: 0x22d3ee,
+        transparent: true,
+        opacity: 0.55,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }));
+      const torso = new THREE.Mesh(ghostTorsoGeo, mat);
+      torso.position.y = 0.78;
+      const head = new THREE.Mesh(ghostHeadGeo, mat);
+      head.position.y = 1.28;
+      const legL = new THREE.Mesh(ghostLegGeo, mat);
+      legL.position.set(-0.13, 0.26, 0.08);
+      legL.rotation.x = 0.28;
+      const legR = new THREE.Mesh(ghostLegGeo, mat);
+      legR.position.set(0.13, 0.26, -0.08);
+      legR.rotation.x = -0.28;
+      group.add(torso, head, legL, legR);
+      this.root.add(group);
+      this.dashGhostPool.push({ group, mat });
+    }
+
+    // Level-Up skyward golden light pillar
+    const levelCoreGeo = this.trackGeo(new THREE.CylinderGeometry(0.28, 0.46, LEVELUP_BEAM_HEIGHT, 12, 1, true));
+    levelCoreGeo.translate(0, LEVELUP_BEAM_HEIGHT * 0.5, 0);
+    const levelOuterGeo = this.trackGeo(new THREE.CylinderGeometry(0.85, 1.35, LEVELUP_BEAM_HEIGHT, 14, 1, true));
+    levelOuterGeo.translate(0, LEVELUP_BEAM_HEIGHT * 0.5, 0);
+    const levelRingGeo = this.trackGeo(new THREE.RingGeometry(0.76, 1.0, 36));
+    levelRingGeo.rotateX(-Math.PI * 0.5);
+
+    const lvlGroup = new THREE.Group();
+    lvlGroup.visible = false;
+    const lvlCoreMat = this.trackMat(new THREE.MeshBasicMaterial({
+      color: 0xfef9c3,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }));
+    const lvlOuterMat = this.trackMat(new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.45,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }));
+    const lvlRingMat = this.trackMat(new THREE.MeshBasicMaterial({
+      color: 0xfde047,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }));
+    const lvlCore = new THREE.Mesh(levelCoreGeo, lvlCoreMat);
+    const lvlOuter = new THREE.Mesh(levelOuterGeo, lvlOuterMat);
+    const lvlRing = new THREE.Mesh(levelRingGeo, lvlRingMat);
+    lvlRing.position.y = 0.06;
+    lvlCore.frustumCulled = false;
+    lvlOuter.frustumCulled = false;
+    lvlGroup.add(lvlOuter, lvlCore, lvlRing);
+    this.root.add(lvlGroup);
+    this.levelUpBeam = {
+      group: lvlGroup,
+      core: lvlCore,
+      outer: lvlOuter,
+      coreMat: lvlCoreMat,
+      outerMat: lvlOuterMat,
+      ring: lvlRing,
+      ringMat: lvlRingMat,
+    };
   }
 
   private trackGeo<T extends THREE.BufferGeometry>(geo: T): T {
@@ -1203,6 +1537,12 @@ export class Vfx3D {
     this.fireLightList.length = 0;
     this.bossLightList.length = 0;
     this.flameLightSample = null;
+    this.beaconLightTarget = state.supplyBeacon && state.supplyBeacon.active && !state.supplyBeacon.completed
+      ? state.supplyBeacon
+      : null;
+    this.levelUpFlashAmount = state.levelUpFlash || 0;
+    this.playerWorldX = toWorldX(state.player.x);
+    this.playerWorldZ = toWorldZ(state.player.y);
 
     const projectiles = state.projectiles;
     for (let i = 0; i < projectiles.length; i++) {
@@ -1333,6 +1673,12 @@ export class Vfx3D {
 
     // Enemy ground warning rings (bloaters & bosses)
     this.updateEnemyWarnings(state.enemies, elapsedSec);
+
+    // Supply beacon, danger telegraphs, dash afterimages & level-up golden pillar
+    this.updateSupplyBeacon(state.supplyBeacon, elapsedSec);
+    this.updateTelegraphs(state.telegraphs, elapsedSec);
+    this.updateDashGhosts(state.dashGhosts);
+    this.updateLevelUpBeam(state.levelUpFlash || 0, this.playerWorldX, this.playerWorldZ, elapsedSec);
 
     // 3D bouncing particles
     this.updateParticles(state.particles);
@@ -1991,6 +2337,157 @@ export class Vfx3D {
     this.finalizeInstanced(this.particleMesh, count, true);
   }
 
+  // --- Overhaul VFX updaters ---
+
+  private updateSupplyBeacon(beacon: SupplyBeaconEntity | null, elapsedSec: number): void {
+    const rig = this.beaconRig;
+    if (!beacon || !beacon.active || beacon.completed) {
+      rig.group.visible = false;
+      return;
+    }
+
+    const r = Math.max(2.2, beacon.radius * WORLD_SCALE);
+    const pct = Math.max(0, Math.min(1, beacon.progress / Math.max(0.01, beacon.duration)));
+    const pulse = 0.94 + Math.sin(elapsedSec * 5.5) * 0.06;
+
+    rig.group.visible = true;
+    rig.group.position.set(toWorldX(beacon.x), 0, toWorldZ(beacon.y));
+
+    rig.crystal.rotation.y = elapsedSec * 2.8;
+    rig.crystal.position.y = 0.78 + Math.sin(elapsedSec * 4) * 0.12;
+    rig.crystalMat.color.setHex(pct > 0.02 ? 0xfacc15 : 0x22d3ee);
+
+    rig.holoCage.rotation.y = -elapsedSec * 1.4;
+    rig.holoCageMat.color.setHex(pct > 0.02 ? 0xfbbf24 : 0x22d3ee);
+    rig.holoCageMat.opacity = 0.36 + pct * 0.3;
+
+    rig.beamCoreMat.color.setHex(pct > 0.02 ? 0xfef08a : 0xe0f2fe);
+    rig.beamCoreMat.opacity = 0.44 + Math.sin(elapsedSec * 8) * 0.12 + pct * 0.25;
+    rig.beamOuterMat.color.setHex(pct > 0.02 ? 0xf59e0b : 0x06b6d4);
+    rig.beamOuterMat.opacity = 0.2 + pct * 0.18;
+
+    rig.captureRing.scale.setScalar(r * pulse);
+    rig.captureRingMat.color.setHex(pct > 0.02 ? 0xfacc15 : 0x22d3ee);
+    rig.captureFill.scale.setScalar(r);
+    rig.captureFillMat.color.setHex(pct > 0.02 ? 0xf59e0b : 0x06b6d4);
+    rig.captureFillMat.opacity = 0.08 + pct * 0.18;
+
+    const filledCount = Math.round(pct * BEACON_SEGMENTS);
+    const segRadius = r * 0.96;
+    for (let i = 0; i < BEACON_SEGMENTS; i++) {
+      const ang = (i / BEACON_SEGMENTS) * Math.PI * 2;
+      const lit = i < filledCount;
+      this.tmpPos.set(Math.cos(ang) * segRadius, 0.06, Math.sin(ang) * segRadius);
+      this.tmpQuat.setFromAxisAngle(this.upVec, -ang + Math.PI * 0.5);
+      this.tmpScale.set(lit ? 1.15 : 0.85, lit ? 1.5 : 0.8, lit ? 1.15 : 0.72);
+      this.tmpMat.compose(this.tmpPos, this.tmpQuat, this.tmpScale);
+      rig.progressSegs.setMatrixAt(i, this.tmpMat);
+      this.tmpColor.setHex(lit ? 0xfacc15 : 0x0e7490);
+      rig.progressSegs.setColorAt(i, this.tmpColor);
+    }
+    this.finalizeInstanced(rig.progressSegs, BEACON_SEGMENTS, true);
+  }
+
+  private updateTelegraphs(telegraphs: DangerTelegraph[], elapsedSec: number): void {
+    let circleCount = 0;
+    let lineCount = 0;
+
+    for (let i = 0; i < telegraphs.length; i++) {
+      const t = telegraphs[i];
+      const ratio = Math.max(0, Math.min(1, t.life / Math.max(0.01, t.maxLife)));
+      const progress = 1 - ratio;
+      const pulse = 0.88 + Math.sin(elapsedSec * 24 + t.uid) * 0.12;
+
+      if (t.kind === 'line' && lineCount < POOL_TELE_LINES) {
+        const rig = this.teleLinePool[lineCount++];
+        const ang = t.angle ?? 0;
+        const len = Math.max(2.0, (t.length ?? 260) * WORLD_SCALE);
+        const width = Math.max(0.9, t.radius * 2 * WORLD_SCALE);
+
+        rig.group.visible = true;
+        rig.group.position.set(toWorldX(t.x), 0, toWorldZ(t.y));
+        rig.group.rotation.set(0, -ang, 0);
+
+        rig.strip.scale.set(len, 1, width);
+        rig.stripMat.color.set(t.color);
+        rig.stripMat.opacity = (0.18 + progress * 0.28) * pulse;
+
+        rig.edgeL.position.set(0, 0.044, -width * 0.5);
+        rig.edgeL.scale.set(len, 1, 1);
+        rig.edgeR.position.set(0, 0.044, width * 0.5);
+        rig.edgeR.scale.set(len, 1, 1);
+        rig.edgeMat.color.set(t.color);
+        rig.edgeMat.opacity = 0.65 + progress * 0.35;
+      } else if (circleCount < POOL_TELE_CIRCLES) {
+        const rig = this.teleCirclePool[circleCount++];
+        const r = Math.max(0.65, t.radius * WORLD_SCALE);
+
+        rig.group.visible = true;
+        rig.group.position.set(toWorldX(t.x), 0, toWorldZ(t.y));
+
+        rig.fill.scale.setScalar(r);
+        rig.fillMat.color.set(t.color);
+        rig.fillMat.opacity = (0.12 + progress * 0.2) * pulse;
+
+        rig.outerRing.scale.setScalar(r);
+        rig.outerMat.color.set(t.color);
+        rig.outerMat.opacity = 0.68 + progress * 0.3;
+
+        // Expanding inner timing ring converging onto outer perimeter
+        rig.innerWave.scale.setScalar(r * Math.max(0.14, progress));
+        rig.innerMat.color.set(t.color);
+        rig.innerMat.opacity = 0.48 + progress * 0.45;
+      }
+    }
+
+    for (let i = circleCount; i < POOL_TELE_CIRCLES; i++) this.teleCirclePool[i].group.visible = false;
+    for (let i = lineCount; i < POOL_TELE_LINES; i++) this.teleLinePool[i].group.visible = false;
+  }
+
+  private updateDashGhosts(ghosts: DashGhost[]): void {
+    const count = Math.min(ghosts.length, POOL_DASH_GHOSTS);
+    for (let i = 0; i < count; i++) {
+      const g = ghosts[i];
+      const rig = this.dashGhostPool[i];
+      const ratio = Math.max(0, Math.min(1, g.life / Math.max(0.01, g.maxLife)));
+      const yaw = Math.atan2(g.facingX, g.facingY);
+
+      rig.group.visible = true;
+      rig.group.position.set(toWorldX(g.x), 0, toWorldZ(g.y));
+      rig.group.rotation.set(0.16, yaw, 0);
+      const sc = 0.96 + (1 - ratio) * 0.22;
+      rig.group.scale.set(sc, sc, sc);
+
+      rig.mat.color.set(g.color || '#22d3ee');
+      rig.mat.opacity = ratio * 0.62;
+    }
+
+    for (let i = count; i < POOL_DASH_GHOSTS; i++) {
+      this.dashGhostPool[i].group.visible = false;
+    }
+  }
+
+  private updateLevelUpBeam(flash: number, px: number, pz: number, elapsedSec: number): void {
+    const rig = this.levelUpBeam;
+    if (flash <= 0.01) {
+      rig.group.visible = false;
+      return;
+    }
+    const f = Math.min(1, flash);
+    const progress = 1 - f;
+    rig.group.visible = true;
+    rig.group.position.set(px, 0, pz);
+
+    const wScale = 0.45 + f * 0.72;
+    rig.core.scale.set(wScale * 0.78, 1, wScale * 0.78);
+    rig.outer.scale.set(wScale * (1.1 + Math.sin(elapsedSec * 30) * 0.08), 1, wScale * (1.1 + Math.sin(elapsedSec * 30) * 0.08));
+    rig.coreMat.opacity = Math.min(1, f * 1.25);
+    rig.outerMat.opacity = f * 0.52;
+
+    rig.ring.scale.setScalar(1.2 + progress * 4.8);
+    rig.ringMat.opacity = f * 0.92;
+  }
+
   // --- 3D Instanced Floor Decals ---
 
   private updateDecals(decals: RenderState['decals']): void {
@@ -2025,7 +2522,21 @@ export class Vfx3D {
     let used = 0;
     const maxBudget = 5;
 
-    // 1. Orbital nuke strikes (massive amber-white flash!)
+    // 1. Level-Up golden light pillar flash
+    if (this.levelUpFlashAmount > 0.02 && used < maxBudget) {
+      const f = Math.min(1, this.levelUpFlashAmount);
+      lights.allocateActionLight(
+        this.playerWorldX,
+        2.8,
+        this.playerWorldZ,
+        0xfacc15,
+        14 * f,
+        18
+      );
+      used++;
+    }
+
+    // 2. Orbital nuke strikes (massive amber-white flash!)
     for (let i = 0; i < this.nukeLightList.length && used < maxBudget; i++) {
       const p = this.nukeLightList[i];
       const ratio = Math.max(0, Math.min(1, p.life / Math.max(0.01, p.maxLife)));
@@ -2040,7 +2551,7 @@ export class Vfx3D {
       used++;
     }
 
-    // 2. Lightning strikes (dramatic electric-cyan flash!)
+    // 3. Lightning strikes (dramatic electric-cyan flash!)
     for (let i = 0; i < this.lightningLightList.length && used < maxBudget; i++) {
       const p = this.lightningLightList[i];
       const ratio = Math.max(0, Math.min(1, p.life / Math.max(0.01, p.maxLife)));
@@ -2056,7 +2567,23 @@ export class Vfx3D {
       used++;
     }
 
-    // 3. Fire zones (Molotov amber / Napalm cyan inferno)
+    // 4. Active Supply Beacon glow
+    if (this.beaconLightTarget && used < maxBudget) {
+      const b = this.beaconLightTarget;
+      const capturing = b.progress > 0.01;
+      const pulse = 0.88 + Math.sin(elapsedSec * 7) * 0.14;
+      lights.allocateActionLight(
+        toWorldX(b.x),
+        2.1,
+        toWorldZ(b.y),
+        capturing ? 0xfacc15 : 0x22d3ee,
+        (capturing ? 6.2 : 4.5) * pulse,
+        13.5
+      );
+      used++;
+    }
+
+    // 5. Fire zones (Molotov amber / Napalm cyan inferno)
     for (let i = 0; i < this.fireLightList.length && used < maxBudget; i++) {
       const p = this.fireLightList[i];
       const fade = Math.min(1, Math.max(0, p.life / 0.45));
@@ -2073,7 +2600,7 @@ export class Vfx3D {
       used++;
     }
 
-    // 4. Flamethrower lead puff glow
+    // 6. Flamethrower lead puff glow
     if (this.flameLightSample && used < maxBudget) {
       const p = this.flameLightSample;
       const isHell = p.weaponId === 'hellstorm_jet';
@@ -2089,7 +2616,7 @@ export class Vfx3D {
       used++;
     }
 
-    // 5. Active bosses aura light
+    // 7. Active bosses aura light
     for (let i = 0; i < this.bossLightList.length && used < maxBudget; i++) {
       const e = this.bossLightList[i];
       const isApex = e.type === 'patient_zero';

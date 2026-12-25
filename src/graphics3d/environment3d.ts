@@ -1,17 +1,24 @@
-// Procedural 3D lighting, fog, scrolling textures, and pooled stage architecture
-// for Outbreak Survivors ('highway', 'hospital', 'subway', and 'biolab').
+// Procedural 3D lighting, fog, scrolling textures, weather particles, and pooled stage architecture
+// for Outbreak Survivors ('highway', 'hospital', 'subway', 'biolab', and 'rooftop').
 
 import * as THREE from 'three';
-import type { StageId } from '../game/types';
+import type { GraphicsQuality, StageId } from '../game/types';
 import {
   type ActionLightAllocator,
   BIOLAB_CORRIDOR_HALF_Z,
   BIOLAB_WALL_Z,
   HOSPITAL_CORRIDOR_HALF_Z,
   HOSPITAL_WALL_Z,
+  ROOFTOP_RAIL_X,
+  ROOFTOP_RAIL_Z,
   SUBWAY_CORRIDOR_HALF_Z,
   SUBWAY_WALL_Z,
 } from './constants3d';
+
+const WEATHER_COUNT = 160;
+const WEATHER_SPAN_X = 44;
+const WEATHER_SPAN_Y = 14;
+const WEATHER_SPAN_Z = 34;
 
 const HIGHWAY_BAY_LENGTH = 22;
 const HIGHWAY_BAY_COUNT = 9; // 198m total span along X
@@ -81,6 +88,23 @@ const STAGE_FOG_CONFIG: Record<
     moonColor: 0x86efac,
     moonIntensity: 2.12,
   },
+  rooftop: {
+    color: 0x0b0e18,
+    density: 0.0095,
+    hemiSky: 0x5c6f9c,
+    hemiGround: 0x26232c,
+    hemiIntensity: 1.36,
+    moonColor: 0xb6ccf8,
+    moonIntensity: 2.32,
+  },
+};
+
+const WEATHER_STYLE: Record<StageId, { color: number; size: number; vy: number; drift: number }> = {
+  highway: { color: 0xfb923c, size: 0.24, vy: 1.35, drift: 0.9 }, // rising orange ash embers
+  rooftop: { color: 0xf97316, size: 0.28, vy: 2.1, drift: 1.4 }, // swirling burning rooftop embers
+  hospital: { color: 0x86efac, size: 0.22, vy: 0.35, drift: 0.45 }, // drifting toxic bio-spores
+  biolab: { color: 0x4ade80, size: 0.24, vy: 0.42, drift: 0.5 }, // floating bio-lab spores
+  subway: { color: 0x7dd3fc, size: 0.2, vy: 0.18, drift: 0.65 }, // cool cyan tunnel dust motes
 };
 
 interface HighwayBay {
@@ -914,6 +938,162 @@ function buildBiolabWallTexture(anisotropy: number): THREE.CanvasTexture {
   return makeTexture(canvas, 2, 1, anisotropy, true, true);
 }
 
+function buildRooftopPadTexture(anisotropy: number): {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
+  const S = 1024;
+  const { canvas, ctx } = makeCanvas(S, S);
+  const { canvas: rCanvas, ctx: rCtx } = makeCanvas(512, 512);
+
+  // Weathered rooftop concrete slab
+  ctx.fillStyle = '#2d333d';
+  ctx.fillRect(0, 0, S, S);
+  rCtx.fillStyle = '#c8c8c8';
+  rCtx.fillRect(0, 0, 512, 512);
+
+  // Concrete expansion joint grid
+  ctx.strokeStyle = 'rgba(14, 17, 23, 0.58)';
+  ctx.lineWidth = 3;
+  for (let i = 0; i <= 8; i++) {
+    const p = (i * S) / 8;
+    ctx.beginPath();
+    ctx.moveTo(p, 0);
+    ctx.lineTo(p, S);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, p);
+    ctx.lineTo(S, p);
+    ctx.stroke();
+  }
+
+  // Mineral aggregate speckle
+  for (let i = 0; i < 9500; i++) {
+    const x = hash2(i, 1511) * S;
+    const y = hash2(i, 1523) * S;
+    ctx.fillStyle =
+      hash2(i, 1531) > 0.48
+        ? `rgba(118, 128, 144, ${(0.05 + hash2(i, 1543) * 0.08).toFixed(3)})`
+        : `rgba(10, 12, 18, ${(0.08 + hash2(i, 1553) * 0.14).toFixed(3)})`;
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  // Bold perimeter white/yellow safety frame
+  ctx.strokeStyle = 'rgba(203, 213, 225, 0.52)';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(48, 48, S - 96, S - 96);
+
+  // Bold painted yellow landing circle
+  ctx.save();
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
+  ctx.lineWidth = 26;
+  ctx.beginPath();
+  ctx.arc(S * 0.5, S * 0.5, 310, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Giant weathered helipad 'H'
+  ctx.fillStyle = 'rgba(250, 204, 21, 0.88)';
+  ctx.fillRect(S * 0.5 - 125, S * 0.5 - 155, 58, 310);
+  ctx.fillRect(S * 0.5 + 67, S * 0.5 - 155, 58, 310);
+  ctx.fillRect(S * 0.5 - 125, S * 0.5 - 29, 250, 58);
+
+  // Slight dark chipped wear across paint
+  for (let i = 0; i < 650; i++) {
+    const px = 140 + hash2(i, 1601) * (S - 280);
+    const py = 140 + hash2(i, 1607) * (S - 280);
+    ctx.fillStyle = 'rgba(45, 51, 61, 0.55)';
+    ctx.fillRect(px, py, 4 + hash2(i, 1613) * 14, 3 + hash2(i, 1619) * 8);
+  }
+  ctx.restore();
+
+  // Subtle dark soot & scorch smudges (heaviest near NW helicopter wreck!)
+  const smudges: Array<[number, number, number]> = [
+    [160, 140, 240],
+    [290, 210, 150],
+    [760, 680, 170],
+    [520, 480, 140],
+  ];
+  for (const [sx, sy, rad] of smudges) {
+    const g = ctx.createRadialGradient(sx, sy, 10, sx, sy, rad);
+    g.addColorStop(0, 'rgba(10, 10, 14, 0.55)');
+    g.addColorStop(0.55, 'rgba(18, 16, 18, 0.22)');
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(sx, sy, rad, 0, Math.PI * 2);
+    ctx.fill();
+
+    const rg = rCtx.createRadialGradient(sx * 0.5, sy * 0.5, 4, sx * 0.5, sy * 0.5, rad * 0.5);
+    rg.addColorStop(0, 'rgba(90, 90, 90, 0.7)');
+    rg.addColorStop(1, 'rgba(200, 200, 200, 0)');
+    rCtx.fillStyle = rg;
+    rCtx.beginPath();
+    rCtx.arc(sx * 0.5, sy * 0.5, rad * 0.5, 0, Math.PI * 2);
+    rCtx.fill();
+  }
+
+  // Cracks
+  ctx.strokeStyle = 'rgba(12, 14, 18, 0.72)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 18; i++) {
+    let cx = hash2(i, 1657) * S;
+    let cy = hash2(i, 1663) * S;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    for (let s = 0; s < 5; s++) {
+      cx += (hash2(i * 11 + s, 1669) - 0.5) * 68;
+      cy += (hash2(i * 17 + s, 1693) - 0.5) * 68;
+      ctx.lineTo(cx, cy);
+    }
+    ctx.stroke();
+  }
+
+  return {
+    map: makeTexture(canvas, 1, 1, anisotropy, true, true),
+    roughnessMap: makeTexture(rCanvas, 1, 1, anisotropy, false, true),
+  };
+}
+
+function buildSkyscraperWindowTexture(anisotropy: number): THREE.CanvasTexture {
+  const W = 256;
+  const H = 512;
+  const { canvas, ctx } = makeCanvas(W, H);
+  ctx.fillStyle = '#0f1422';
+  ctx.fillRect(0, 0, W, H);
+  for (let y = 16; y < H - 16; y += 22) {
+    for (let x = 14; x < W - 14; x += 24) {
+      const lit = hash2(x * 3, y * 7);
+      if (lit > 0.76) {
+        ctx.fillStyle = lit > 0.9 ? 'rgba(253, 224, 71, 0.72)' : 'rgba(186, 230, 253, 0.42)';
+        ctx.fillRect(x, y, 12, 11);
+      } else if (lit > 0.68) {
+        ctx.fillStyle = 'rgba(248, 113, 113, 0.42)';
+        ctx.fillRect(x, y, 12, 11);
+      } else {
+        ctx.fillStyle = 'rgba(20, 28, 44, 0.85)';
+        ctx.fillRect(x, y, 12, 11);
+      }
+    }
+  }
+  return makeTexture(canvas, 1, 2, anisotropy, true, false);
+}
+
+function buildWeatherParticleTexture(): THREE.CanvasTexture {
+  const S = 64;
+  const { canvas, ctx } = makeCanvas(S, S);
+  ctx.clearRect(0, 0, S, S);
+  const g = ctx.createRadialGradient(S * 0.5, S * 0.5, 0, S * 0.5, S * 0.5, S * 0.48);
+  g.addColorStop(0.0, 'rgba(255, 255, 255, 1)');
+  g.addColorStop(0.42, 'rgba(255, 255, 255, 0.55)');
+  g.addColorStop(1.0, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, S, S);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export class Environment3D implements ActionLightAllocator {
   private readonly scene: THREE.Scene;
   private readonly fog: THREE.FogExp2;
@@ -923,18 +1103,20 @@ export class Environment3D implements ActionLightAllocator {
   private readonly actionLights: THREE.PointLight[] = [];
   private actionLightCount = 0;
 
-  // Dedicated subtle flickering lights for indoor corridors (don't steal action light pool!)
+  // Dedicated subtle flickering lights for indoor/rooftop stages (don't steal action light pool!)
   private readonly hospitalStrobeRed: THREE.PointLight;
   private readonly hospitalStrobeGreen: THREE.PointLight;
   private readonly subwayCyanLightA: THREE.PointLight;
   private readonly subwayCyanLightB: THREE.PointLight;
   private readonly biolabGreenLight: THREE.PointLight;
   private readonly biolabRedLight: THREE.PointLight;
+  private readonly rooftopFireLight: THREE.PointLight;
 
   private readonly highwayGroup = new THREE.Group();
   private readonly hospitalGroup = new THREE.Group();
   private readonly subwayGroup = new THREE.Group();
   private readonly biolabGroup = new THREE.Group();
+  private readonly rooftopGroup = new THREE.Group();
 
   private readonly highwayRoadMesh: THREE.Mesh;
   private readonly highwayOuterMesh: THREE.Mesh;
@@ -952,6 +1134,22 @@ export class Environment3D implements ActionLightAllocator {
   private readonly biolabFloorMesh: THREE.Mesh;
   private readonly biolabBackingMesh: THREE.Mesh;
   private readonly biolabBays: BiolabBay[] = [];
+
+  // Rooftop dynamic accents
+  private readonly rooftopBeaconMats: THREE.MeshBasicMaterial[] = [];
+  private readonly rooftopFireCones: THREE.Mesh[] = [];
+  private readonly rooftopFireGlowMat: THREE.MeshBasicMaterial;
+
+  // Atmospheric 3D weather particle field
+  private readonly weatherPoints: THREE.Points;
+  private readonly weatherGeo: THREE.BufferGeometry;
+  private readonly weatherMat: THREE.PointsMaterial;
+  private readonly weatherPositions: Float32Array;
+  private readonly weatherSeeds: Float32Array;
+  private lastWeatherTime = 0;
+
+  private readonly isMobile: boolean;
+  private quality: GraphicsQuality = 'high';
 
   private readonly geometriesToDispose: THREE.BufferGeometry[] = [];
   private readonly materialsToDispose: THREE.Material[] = [];
@@ -973,10 +1171,10 @@ export class Environment3D implements ActionLightAllocator {
       STAGE_FOG_CONFIG.highway.moonColor,
       STAGE_FOG_CONFIG.highway.moonIntensity
     );
-    const isMobile =
+    this.isMobile =
       (typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches)) ||
       (typeof navigator !== 'undefined' && /Android|Mobile/i.test(navigator.userAgent));
-    const shadowSize = isMobile ? 1024 : 2048;
+    const shadowSize = this.isMobile ? 1024 : 2048;
     this.moonLight.castShadow = true;
     this.moonLight.shadow.mapSize.set(shadowSize, shadowSize);
     this.moonLight.shadow.camera.left = -28;
@@ -1012,19 +1210,21 @@ export class Environment3D implements ActionLightAllocator {
       this.scene.add(pl);
     }
 
-    // 5. Dedicated subtle flickering emergency/fluorescent lights for indoor stages
+    // 5. Dedicated subtle flickering lights for indoor & rooftop stages
     this.hospitalStrobeRed = new THREE.PointLight(0xef4444, 0, 15, 1.25);
     this.hospitalStrobeGreen = new THREE.PointLight(0x22c55e, 0, 14, 1.25);
     this.subwayCyanLightA = new THREE.PointLight(0x67e8f9, 0, 16, 1.25);
     this.subwayCyanLightB = new THREE.PointLight(0x38bdf8, 0, 16, 1.25);
     this.biolabGreenLight = new THREE.PointLight(0x4ade80, 0, 18, 1.2);
     this.biolabRedLight = new THREE.PointLight(0xef4444, 0, 15, 1.25);
+    this.rooftopFireLight = new THREE.PointLight(0xf97316, 0, 22, 1.2);
     this.scene.add(this.hospitalStrobeRed);
     this.scene.add(this.hospitalStrobeGreen);
     this.scene.add(this.subwayCyanLightA);
     this.scene.add(this.subwayCyanLightB);
     this.scene.add(this.biolabGreenLight);
     this.scene.add(this.biolabRedLight);
+    this.scene.add(this.rooftopFireLight);
 
     // Build shared textures
     const roadTex = buildHighwayRoadTexture(maxAniso);
@@ -1035,6 +1235,9 @@ export class Environment3D implements ActionLightAllocator {
     const subwayWallTex = buildSubwayWallTexture(maxAniso);
     const biolabFloorTex = buildBiolabFloorTexture(maxAniso);
     const biolabWallTex = buildBiolabWallTexture(maxAniso);
+    const rooftopPadTex = buildRooftopPadTexture(maxAniso);
+    const skylineWinTex = buildSkyscraperWindowTexture(maxAniso);
+    const weatherTex = buildWeatherParticleTexture();
     const hazardTex = buildHazardStripeTexture(maxAniso);
     const glowDiscTex = buildGlowDiscTexture();
     const lightConeTex = buildLightConeTexture();
@@ -1053,6 +1256,10 @@ export class Environment3D implements ActionLightAllocator {
       biolabFloorTex.map,
       biolabFloorTex.roughnessMap,
       biolabWallTex,
+      rooftopPadTex.map,
+      rooftopPadTex.roughnessMap,
+      skylineWinTex,
+      weatherTex,
       hazardTex,
       glowDiscTex,
       lightConeTex
@@ -1183,6 +1390,46 @@ export class Environment3D implements ActionLightAllocator {
 
     this.buildBiolabBays(biolabWallTex, hazardTex, glowDiscTex);
     this.scene.add(this.biolabGroup);
+
+    // --- ROOFTOP HELIPAD STAGE ---
+    this.rooftopFireGlowMat = new THREE.MeshBasicMaterial({
+      map: glowDiscTex,
+      color: 0xf97316,
+      transparent: true,
+      opacity: 0.45,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.materialsToDispose.push(this.rooftopFireGlowMat);
+    this.buildRooftop(rooftopPadTex, skylineWinTex, hazardTex);
+    this.scene.add(this.rooftopGroup);
+
+    // --- ATMOSPHERIC 3D WEATHER PARTICLE FIELD ---
+    this.weatherPositions = new Float32Array(WEATHER_COUNT * 3);
+    this.weatherSeeds = new Float32Array(WEATHER_COUNT);
+    for (let i = 0; i < WEATHER_COUNT; i++) {
+      this.weatherPositions[i * 3] = (hash2(i, 1801) - 0.5) * WEATHER_SPAN_X;
+      this.weatherPositions[i * 3 + 1] = 0.4 + hash2(i, 1811) * WEATHER_SPAN_Y;
+      this.weatherPositions[i * 3 + 2] = (hash2(i, 1823) - 0.5) * WEATHER_SPAN_Z;
+      this.weatherSeeds[i] = hash2(i, 1831) * Math.PI * 2;
+    }
+    this.weatherGeo = new THREE.BufferGeometry();
+    this.weatherGeo.setAttribute('position', new THREE.BufferAttribute(this.weatherPositions, 3));
+    this.weatherMat = new THREE.PointsMaterial({
+      map: weatherTex,
+      color: WEATHER_STYLE.highway.color,
+      size: WEATHER_STYLE.highway.size,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      sizeAttenuation: true,
+    });
+    this.weatherPoints = new THREE.Points(this.weatherGeo, this.weatherMat);
+    this.weatherPoints.frustumCulled = false;
+    this.scene.add(this.weatherPoints);
+    this.geometriesToDispose.push(this.weatherGeo);
+    this.materialsToDispose.push(this.weatherMat);
 
     this.setStage('highway');
   }
@@ -2212,12 +2459,317 @@ export class Environment3D implements ActionLightAllocator {
     bay.vatGroup.position.x = (hash2(bayIndex, 1423) - 0.5) * 2.4;
   }
 
+  private buildRooftop(
+    padTex: { map: THREE.CanvasTexture; roughnessMap: THREE.CanvasTexture },
+    skylineWinTex: THREE.CanvasTexture,
+    hazardTex: THREE.CanvasTexture
+  ): void {
+    const padW = ROOFTOP_RAIL_X * 2;
+    const padD = ROOFTOP_RAIL_Z * 2;
+
+    // Helipad concrete deck
+    const deckGeo = new THREE.PlaneGeometry(padW, padD);
+    deckGeo.rotateX(-Math.PI / 2);
+    const deckMat = new THREE.MeshStandardMaterial({
+      map: padTex.map,
+      roughnessMap: padTex.roughnessMap,
+      roughness: 0.88,
+      metalness: 0.08,
+    });
+    const deckMesh = new THREE.Mesh(deckGeo, deckMat);
+    deckMesh.receiveShadow = true;
+    this.rooftopGroup.add(deckMesh);
+
+    // Building core dropping down into twilight abyss
+    const towerGeo = new THREE.BoxGeometry(padW + 0.6, 22, padD + 0.6);
+    const towerMat = new THREE.MeshStandardMaterial({
+      color: 0x161b26,
+      roughness: 0.9,
+      metalness: 0.14,
+    });
+    const towerMesh = new THREE.Mesh(towerGeo, towerMat);
+    towerMesh.position.y = -11.02;
+    towerMesh.receiveShadow = true;
+    this.rooftopGroup.add(towerMesh);
+
+    // Perimeter concrete parapets (south side low cutaway so camera never obscures player!)
+    const parapetH_Full = 0.95;
+    const parapetH_South = 0.42;
+    const parapetThick = 0.64;
+
+    const northParGeo = new THREE.BoxGeometry(padW + parapetThick * 2, parapetH_Full, parapetThick);
+    const sideParGeo = new THREE.BoxGeometry(parapetThick, parapetH_Full, padD);
+    const southParGeo = new THREE.BoxGeometry(padW + parapetThick * 2, parapetH_South, parapetThick);
+    const hazardMat = new THREE.MeshStandardMaterial({
+      map: hazardTex,
+      roughness: 0.82,
+      metalness: 0.1,
+    });
+    const concreteMat = new THREE.MeshStandardMaterial({
+      color: 0x3b424f,
+      roughness: 0.88,
+      metalness: 0.1,
+    });
+    const railMat = new THREE.MeshStandardMaterial({
+      color: 0x64748b,
+      roughness: 0.45,
+      metalness: 0.72,
+    });
+
+    const nPar = new THREE.Mesh(northParGeo, concreteMat);
+    nPar.position.set(0, parapetH_Full * 0.5, -ROOFTOP_RAIL_Z - parapetThick * 0.5);
+    nPar.castShadow = true;
+    nPar.receiveShadow = true;
+    this.rooftopGroup.add(nPar);
+
+    const sPar = new THREE.Mesh(southParGeo, concreteMat);
+    sPar.position.set(0, parapetH_South * 0.5, ROOFTOP_RAIL_Z + parapetThick * 0.5);
+    sPar.receiveShadow = true;
+    this.rooftopGroup.add(sPar);
+
+    const wPar = new THREE.Mesh(sideParGeo, concreteMat);
+    wPar.position.set(-ROOFTOP_RAIL_X - parapetThick * 0.5, parapetH_Full * 0.5, 0);
+    wPar.castShadow = true;
+    wPar.receiveShadow = true;
+    this.rooftopGroup.add(wPar);
+
+    const ePar = new THREE.Mesh(sideParGeo, concreteMat);
+    ePar.position.set(ROOFTOP_RAIL_X + parapetThick * 0.5, parapetH_Full * 0.5, 0);
+    ePar.castShadow = true;
+    ePar.receiveShadow = true;
+    this.rooftopGroup.add(ePar);
+
+    // Hazard warning trim strips along north/south edges
+    const trimLongGeo = new THREE.BoxGeometry(padW, 0.12, 0.18);
+    const nTrim = new THREE.Mesh(trimLongGeo, hazardMat);
+    nTrim.position.set(0, 0.06, -ROOFTOP_RAIL_Z + 0.06);
+    this.rooftopGroup.add(nTrim);
+    const sTrim = new THREE.Mesh(trimLongGeo, hazardMat);
+    sTrim.position.set(0, 0.06, ROOFTOP_RAIL_Z - 0.06);
+    this.rooftopGroup.add(sTrim);
+
+    // Steel top safety rail & posts along north, west, east
+    const nRailBarGeo = new THREE.BoxGeometry(padW + 0.4, 0.09, 0.09);
+    const nRailBar = new THREE.Mesh(nRailBarGeo, railMat);
+    nRailBar.position.set(0, 1.48, -ROOFTOP_RAIL_Z - 0.3);
+    this.rooftopGroup.add(nRailBar);
+
+    const sideRailBarGeo = new THREE.BoxGeometry(0.09, 0.09, padD + 0.4);
+    for (const sx of [-1, 1] as const) {
+      const bar = new THREE.Mesh(sideRailBarGeo, railMat);
+      bar.position.set(sx * (ROOFTOP_RAIL_X + 0.3), 1.48, 0);
+      this.rooftopGroup.add(bar);
+    }
+
+    const postGeo = new THREE.BoxGeometry(0.11, 0.62, 0.11);
+    for (let x = -20; x <= 20; x += 5) {
+      const post = new THREE.Mesh(postGeo, railMat);
+      post.position.set(x, 1.2, -ROOFTOP_RAIL_Z - 0.3);
+      this.rooftopGroup.add(post);
+    }
+    for (let z = -15; z <= 15; z += 5) {
+      for (const sx of [-1, 1] as const) {
+        const post = new THREE.Mesh(postGeo, railMat);
+        post.position.set(sx * (ROOFTOP_RAIL_X + 0.3), 1.2, z);
+        this.rooftopGroup.add(post);
+      }
+    }
+
+    // 4 Blinking Crimson Aviation Corner Beacons
+    const beaconPedGeo = new THREE.CylinderGeometry(0.24, 0.32, 0.65, 8);
+    const beaconOrbGeo = new THREE.SphereGeometry(0.24, 10, 8);
+    const corners: Array<[number, number]> = [
+      [-ROOFTOP_RAIL_X + 0.35, -ROOFTOP_RAIL_Z + 0.35],
+      [ROOFTOP_RAIL_X - 0.35, -ROOFTOP_RAIL_Z + 0.35],
+      [-ROOFTOP_RAIL_X + 0.35, ROOFTOP_RAIL_Z - 0.35],
+      [ROOFTOP_RAIL_X - 0.35, ROOFTOP_RAIL_Z - 0.35],
+    ];
+    for (const [cx, cz] of corners) {
+      const ped = new THREE.Mesh(beaconPedGeo, concreteMat);
+      ped.position.set(cx, 0.325, cz);
+      ped.castShadow = true;
+      this.rooftopGroup.add(ped);
+
+      const bMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+      this.rooftopBeaconMats.push(bMat);
+      this.materialsToDispose.push(bMat);
+
+      const orb = new THREE.Mesh(beaconOrbGeo, bMat);
+      orb.position.set(cx, 0.82, cz);
+      this.rooftopGroup.add(orb);
+    }
+
+    // Downed burning helicopter wreckage perched on north-west outrigger slab outside playable rail
+    const wreckMat = new THREE.MeshStandardMaterial({
+      color: 0x1f242b,
+      roughness: 0.78,
+      metalness: 0.55,
+    });
+    const canopyMat = new THREE.MeshStandardMaterial({
+      color: 0x384659,
+      roughness: 0.25,
+      metalness: 0.65,
+    });
+    const heliGroup = new THREE.Group();
+    const hullGeo = new THREE.BoxGeometry(5.6, 2.0, 2.2);
+    const noseGeo = new THREE.BoxGeometry(2.0, 1.4, 1.9);
+    const tailGeo = new THREE.BoxGeometry(5.2, 0.65, 0.65);
+    const finGeo = new THREE.BoxGeometry(0.95, 1.8, 0.28);
+    const mastGeo = new THREE.CylinderGeometry(0.18, 0.22, 1.0, 6);
+    const bladeGeo = new THREE.BoxGeometry(9.6, 0.1, 0.36);
+
+    const ledgeGeo = new THREE.BoxGeometry(14, 1.6, 7);
+    const ledge = new THREE.Mesh(ledgeGeo, concreteMat);
+    ledge.position.set(-12, -0.8, -ROOFTOP_RAIL_Z - 4.1);
+    this.rooftopGroup.add(ledge);
+
+    const hull = new THREE.Mesh(hullGeo, wreckMat);
+    hull.position.set(0, 1.0, 0);
+    hull.castShadow = true;
+    heliGroup.add(hull);
+    const nose = new THREE.Mesh(noseGeo, canopyMat);
+    nose.position.set(3.4, 0.8, 0);
+    heliGroup.add(nose);
+    const tail = new THREE.Mesh(tailGeo, wreckMat);
+    tail.position.set(-5.0, 1.25, 0);
+    tail.rotation.z = -0.14;
+    heliGroup.add(tail);
+    const fin = new THREE.Mesh(finGeo, wreckMat);
+    fin.position.set(-7.2, 2.0, 0);
+    heliGroup.add(fin);
+    const mast = new THREE.Mesh(mastGeo, railMat);
+    mast.position.set(0.2, 2.35, 0);
+    heliGroup.add(mast);
+    const bladeA = new THREE.Mesh(bladeGeo, wreckMat);
+    bladeA.position.set(0.2, 2.8, 0);
+    bladeA.rotation.y = 0.45;
+    bladeA.rotation.z = 0.12;
+    heliGroup.add(bladeA);
+    const bladeB = new THREE.Mesh(bladeGeo, wreckMat);
+    bladeB.position.set(0.2, 2.8, 0);
+    bladeB.rotation.y = 0.45 + Math.PI / 2;
+    bladeB.rotation.x = -0.16;
+    heliGroup.add(bladeB);
+
+    // Flickering fire cones over downed helicopter
+    const fireConeGeo = new THREE.ConeGeometry(1.1, 3.2, 8);
+    const fireOffsets: Array<[number, number, number, number]> = [
+      [0.8, 2.2, 0.0, 0xf97316],
+      [-0.4, 2.0, 0.5, 0xfacc15],
+      [1.8, 1.9, -0.4, 0xef4444],
+      [-1.5, 1.7, 0.2, 0xfb923c],
+    ];
+    for (const [fx, fy, fz, fHex] of fireOffsets) {
+      const fMat = new THREE.MeshBasicMaterial({
+        color: fHex,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      this.materialsToDispose.push(fMat);
+      const cone = new THREE.Mesh(fireConeGeo, fMat);
+      cone.position.set(fx, fy, fz);
+      heliGroup.add(cone);
+      this.rooftopFireCones.push(cone);
+    }
+
+    const fireGlowGeo = new THREE.PlaneGeometry(14, 14);
+    fireGlowGeo.rotateX(-Math.PI / 2);
+    const fireGlow = new THREE.Mesh(fireGlowGeo, this.rooftopFireGlowMat);
+    fireGlow.position.set(0.6, 0.12, 3.2);
+    heliGroup.add(fireGlow);
+
+    heliGroup.position.set(-12, 0, -ROOFTOP_RAIL_Z - 3.6);
+    heliGroup.rotation.y = 0.28;
+    heliGroup.rotation.z = -0.14;
+    this.rooftopGroup.add(heliGroup);
+
+    // Distant night skyline skyscrapers with lit windows framing the abyss
+    const skyGeo = new THREE.BoxGeometry(1, 1, 1);
+    const skyMat = new THREE.MeshStandardMaterial({
+      color: 0x161c2e,
+      emissive: 0x0b1224,
+      emissiveMap: skylineWinTex,
+      emissiveIntensity: 0.85,
+      map: skylineWinTex,
+      roughness: 0.85,
+      metalness: 0.2,
+    });
+    for (let i = 0; i < 24; i++) {
+      const angle = (i / 24) * Math.PI * 2 + (hash2(i, 1901) - 0.5) * 0.12;
+      const dist = 42 + hash2(i, 1913) * 26;
+      const w = 6 + hash2(i, 1931) * 9;
+      const d = 6 + hash2(i, 1933) * 9;
+      const h = 24 + hash2(i, 1949) * 34;
+      const b = new THREE.Mesh(skyGeo, skyMat);
+      b.scale.set(w, h, d);
+      b.position.set(Math.cos(angle) * dist, h * 0.5 - 28, Math.sin(angle) * dist);
+      this.rooftopGroup.add(b);
+    }
+
+    this.geometriesToDispose.push(
+      deckGeo,
+      towerGeo,
+      northParGeo,
+      sideParGeo,
+      southParGeo,
+      trimLongGeo,
+      nRailBarGeo,
+      sideRailBarGeo,
+      postGeo,
+      beaconPedGeo,
+      beaconOrbGeo,
+      hullGeo,
+      noseGeo,
+      tailGeo,
+      finGeo,
+      mastGeo,
+      bladeGeo,
+      ledgeGeo,
+      fireConeGeo,
+      fireGlowGeo,
+      skyGeo
+    );
+    this.materialsToDispose.push(
+      deckMat,
+      towerMat,
+      hazardMat,
+      concreteMat,
+      railMat,
+      wreckMat,
+      canopyMat,
+      skyMat
+    );
+  }
+
+  public setGraphicsQuality(quality: GraphicsQuality): void {
+    this.quality = quality;
+    if (quality === 'low') {
+      this.moonLight.castShadow = false;
+      this.weatherPoints.visible = false;
+      return;
+    }
+
+    this.moonLight.castShadow = true;
+    const targetSize = quality === 'high' ? (this.isMobile ? 1024 : 2048) : 1024;
+    if (this.moonLight.shadow.mapSize.x !== targetSize) {
+      this.moonLight.shadow.mapSize.set(targetSize, targetSize);
+      this.moonLight.shadow.map?.dispose();
+      this.moonLight.shadow.map = null;
+    }
+
+    this.weatherPoints.visible = true;
+    this.weatherGeo.setDrawRange(0, quality === 'high' ? WEATHER_COUNT : Math.floor(WEATHER_COUNT * 0.5));
+  }
+
   public setStage(stageId: StageId): void {
     this.currentStage = stageId;
     this.highwayGroup.visible = stageId === 'highway';
     this.hospitalGroup.visible = stageId === 'hospital';
     this.subwayGroup.visible = stageId === 'subway';
     this.biolabGroup.visible = stageId === 'biolab';
+    this.rooftopGroup.visible = stageId === 'rooftop';
 
     const cfg = STAGE_FOG_CONFIG[stageId];
     this.fog.color.setHex(cfg.color);
@@ -2234,6 +2786,11 @@ export class Environment3D implements ActionLightAllocator {
     this.moonLight.color.setHex(cfg.moonColor);
     this.moonLight.intensity = cfg.moonIntensity;
 
+    // Retune atmospheric weather field palette for the active stage
+    const wStyle = WEATHER_STYLE[stageId];
+    this.weatherMat.color.setHex(wStyle.color);
+    this.weatherMat.size = wStyle.size;
+
     if (stageId !== 'hospital') {
       this.hospitalStrobeRed.intensity = 0;
       this.hospitalStrobeGreen.intensity = 0;
@@ -2245,6 +2802,9 @@ export class Environment3D implements ActionLightAllocator {
     if (stageId !== 'biolab') {
       this.biolabGreenLight.intensity = 0;
       this.biolabRedLight.intensity = 0;
+    }
+    if (stageId !== 'rooftop') {
+      this.rooftopFireLight.intensity = 0;
     }
   }
 
@@ -2315,9 +2875,71 @@ export class Environment3D implements ActionLightAllocator {
       this.updateHospital(camWorldX, t);
     } else if (stageId === 'subway') {
       this.updateSubway(camWorldX, t);
-    } else {
+    } else if (stageId === 'biolab') {
       this.updateBiolab(camWorldX, t);
+    } else {
+      this.updateRooftop(t);
     }
+
+    this.updateWeather(stageId, camWorldX, camWorldZ, t);
+  }
+
+  private updateWeather(stageId: StageId, camWorldX: number, camWorldZ: number, t: number): void {
+    if (this.quality === 'low') return;
+    const rawDt = t - this.lastWeatherTime;
+    this.lastWeatherTime = t;
+    const dt = rawDt > 0 && rawDt < 0.2 ? rawDt : 0.016;
+
+    const wStyle = WEATHER_STYLE[stageId];
+    const activeCount = this.quality === 'high' ? WEATHER_COUNT : Math.floor(WEATHER_COUNT * 0.5);
+    const halfX = WEATHER_SPAN_X * 0.5;
+    const halfZ = WEATHER_SPAN_Z * 0.5;
+    const minX = camWorldX - halfX;
+    const maxX = camWorldX + halfX;
+    const minZ = camWorldZ - halfZ;
+    const maxZ = camWorldZ + halfZ;
+
+    const pos = this.weatherPositions;
+    for (let i = 0; i < activeCount; i++) {
+      const idx = i * 3;
+      const seed = this.weatherSeeds[i];
+      let x = pos[idx] + Math.sin(t * 0.9 + seed) * wStyle.drift * dt;
+      let y = pos[idx + 1] + wStyle.vy * dt;
+      let z = pos[idx + 2] + Math.cos(t * 0.7 + seed * 1.3) * wStyle.drift * 0.7 * dt;
+
+      if (y > WEATHER_SPAN_Y) y -= WEATHER_SPAN_Y - 0.35;
+      if (x < minX) x += WEATHER_SPAN_X;
+      else if (x > maxX) x -= WEATHER_SPAN_X;
+      if (z < minZ) z += WEATHER_SPAN_Z;
+      else if (z > maxZ) z -= WEATHER_SPAN_Z;
+
+      pos[idx] = x;
+      pos[idx + 1] = y;
+      pos[idx + 2] = z;
+    }
+
+    const attr = this.weatherGeo.getAttribute('position') as THREE.BufferAttribute;
+    attr.needsUpdate = true;
+  }
+
+  private updateRooftop(t: number): void {
+    // 4 synchronized blinking crimson aviation beacons
+    const blink = Math.sin(t * 4.2) > 0.25 ? 1.0 : 0.14;
+    for (let i = 0; i < this.rooftopBeaconMats.length; i++) {
+      this.rooftopBeaconMats[i].color.setRGB(0.98 * blink, 0.16 * blink, 0.16 * blink);
+    }
+
+    // Flickering helicopter fire cones & warm fire glow onto NW helipad deck
+    const firePulse = 0.8 + 0.2 * Math.sin(t * 14.5) * Math.sin(t * 7.3);
+    for (let i = 0; i < this.rooftopFireCones.length; i++) {
+      const c = this.rooftopFireCones[i];
+      const f = 0.78 + 0.32 * Math.sin(t * (11 + i * 3.1) + i * 1.7);
+      c.scale.set(0.88 + 0.18 * f, f, 0.88 + 0.18 * f);
+      c.rotation.y = t * (i % 2 === 0 ? 1.8 : -1.5) + i;
+    }
+    this.rooftopFireGlowMat.opacity = 0.3 + 0.22 * firePulse;
+    this.rooftopFireLight.position.set(-10.5, 4.2, -ROOFTOP_RAIL_Z - 1.6);
+    this.rooftopFireLight.intensity = 9.5 * firePulse;
   }
 
   private updateHighway(camWorldX: number, camWorldZ: number, t: number): void {
@@ -2522,6 +3144,8 @@ export class Environment3D implements ActionLightAllocator {
     this.scene.remove(this.subwayCyanLightB);
     this.scene.remove(this.biolabGreenLight);
     this.scene.remove(this.biolabRedLight);
+    this.scene.remove(this.rooftopFireLight);
+    this.scene.remove(this.weatherPoints);
     for (const pl of this.actionLights) {
       this.scene.remove(pl);
     }
@@ -2529,6 +3153,7 @@ export class Environment3D implements ActionLightAllocator {
     this.scene.remove(this.hospitalGroup);
     this.scene.remove(this.subwayGroup);
     this.scene.remove(this.biolabGroup);
+    this.scene.remove(this.rooftopGroup);
 
     for (const g of this.geometriesToDispose) g.dispose();
     for (const m of this.materialsToDispose) m.dispose();

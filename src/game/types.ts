@@ -1,8 +1,15 @@
-export type StageId = 'highway' | 'hospital' | 'subway' | 'biolab';
+export type StageId = 'highway' | 'hospital' | 'subway' | 'biolab' | 'rooftop';
 
 export type DifficultyId = 'normal' | 'hard' | 'nightmare';
 
-export type CharacterId = 'elena' | 'marcus' | 'lin' | 'rico';
+export type CharacterId = 'elena' | 'marcus' | 'lin' | 'rico' | 'viktor' | 'kira';
+
+export type GraphicsQuality = 'high' | 'medium' | 'low';
+
+export interface RunModifiers {
+  turbo: boolean;
+  endless: boolean;
+}
 
 export type BaseWeaponId =
   | 'machete'
@@ -55,6 +62,8 @@ export type EnemyTypeId =
   | 'spitter'
   | 'bloater'
   | 'hound'
+  | 'stalker'
+  | 'necro'
   | 'butcher_boss'
   | 'patient_zero';
 
@@ -96,7 +105,10 @@ export type AchievementId =
   | 'near_death'
   | 'scrap_hoarder'
   | 'nightmare_mode'
-  | 'outbreak_veteran';
+  | 'outbreak_veteran'
+  | 'beacon_runner'
+  | 'combo_master'
+  | 'rooftop_escape';
 
 export type GamePhase =
   | 'menu'
@@ -192,6 +204,12 @@ export interface PlayerEntity {
   characterId: CharacterId;
   rerollsLeft: number;
   revivesLeft: number;
+  dashCooldown: number;
+  dashMaxCooldown: number;
+  dashTimer: number;
+  comboCount: number;
+  comboTimer: number;
+  comboTier: 0 | 1 | 2 | 3;
 }
 
 export interface EnemyEntity {
@@ -319,6 +337,40 @@ export interface TouchJoystickState {
   curY: number;
 }
 
+export interface SupplyBeaconEntity {
+  uid: number;
+  x: number;
+  y: number;
+  radius: number;
+  progress: number;
+  duration: number;
+  active: boolean;
+  completed: boolean;
+}
+
+export interface DangerTelegraph {
+  uid: number;
+  x: number;
+  y: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  kind: 'circle' | 'line';
+  angle?: number;
+  length?: number;
+}
+
+export interface DashGhost {
+  x: number;
+  y: number;
+  facingX: number;
+  facingY: number;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
 export interface RenderState {
   stageId: StageId;
   elapsedSec: number;
@@ -329,6 +381,8 @@ export interface RenderState {
   shakeIntensity: number;
   empFlash: number;
   cryoTimer: number;
+  levelUpFlash: number;
+  modifiers: RunModifiers;
   player: PlayerEntity;
   enemies: EnemyEntity[];
   projectiles: ProjectileEntity[];
@@ -338,6 +392,9 @@ export interface RenderState {
   particles: Particle[];
   decals: FloorDecal[];
   activeBoss: EnemyEntity | null;
+  supplyBeacon: SupplyBeaconEntity | null;
+  telegraphs: DangerTelegraph[];
+  dashGhosts: DashGhost[];
   touchJoystick?: TouchJoystickState;
 }
 
@@ -356,6 +413,14 @@ export interface HudState {
   activeBoss?: { name: string; hp: number; maxHp: number };
   waveAlert?: string;
   muted: boolean;
+  dashCooldown: number;
+  dashMaxCooldown: number;
+  comboCount: number;
+  comboTimer: number;
+  comboTier: 0 | 1 | 2 | 3;
+  beaconProgress?: number;
+  modifiers: RunModifiers;
+  endlessWave?: number;
 }
 
 export interface LevelUpOption {
@@ -380,7 +445,7 @@ export interface ChestReward {
 }
 
 export interface AchievementReward {
-  kind: 'weapon' | 'upgrade' | 'stage' | 'difficulty' | 'scrap';
+  kind: 'weapon' | 'upgrade' | 'stage' | 'difficulty' | 'character' | 'scrap';
   id?: string;
   label: string;
 }
@@ -399,7 +464,9 @@ export interface AchievementDef {
     | 'evolutionsCount'
     | 'totalChestsOpened'
     | 'totalScrapEarned'
-    | 'victories';
+    | 'victories'
+    | 'beaconsCaptured'
+    | 'maxCombo';
   reward: AchievementReward;
   scrapBonus: number;
   icon: string;
@@ -429,6 +496,7 @@ export interface RunSummary {
   stageId: StageId;
   difficultyId: DifficultyId;
   characterId: CharacterId;
+  modifiers: RunModifiers;
   elapsedSec: number;
   level: number;
   kills: number;
@@ -437,6 +505,8 @@ export interface RunSummary {
   chestsOpened: number;
   evolutionsCount: number;
   maxWeaponLevel: number;
+  maxCombo: number;
+  beaconsCaptured: number;
   weaponStats: Array<{
     id: WeaponId;
     name: string;
@@ -470,6 +540,9 @@ export interface SaveData {
   maxSurvivalSec: number;
   storyEnabled: boolean;
   seenStories: string[];
+  graphicsQuality: GraphicsQuality;
+  beaconsCaptured: number;
+  maxCombo: number;
 }
 
 export interface EngineCallbacks {

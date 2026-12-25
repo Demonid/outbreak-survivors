@@ -8,6 +8,7 @@ import {
 } from '../game/data';
 import type {
   ChestReward,
+  GraphicsQuality,
   LevelUpOption,
   PassiveInstance,
   PlayerStats,
@@ -32,10 +33,17 @@ export interface ModalsCallbacks {
   onRestart: () => void;
   onExitToMenu: () => void;
   onOpenArmoryFromSummary: () => void;
+  onCycleQuality?: () => void;
   onUiClick: () => void;
   onChestTick?: () => void;
   onChestReveal?: (hasEvolution: boolean) => void;
 }
+
+const QUALITY_LABELS: Record<GraphicsQuality, string> = {
+  high: 'ALTA',
+  medium: 'MEDIA',
+  low: 'BAJA',
+};
 
 export class ModalsView {
   public readonly element: HTMLDivElement;
@@ -45,7 +53,9 @@ export class ModalsView {
   private activeModal: 'none' | 'levelup' | 'chest' | 'pause' | 'summary' = 'none';
   private currentLevelUpCount = 0;
   private inputMode: InputHintMode = 'keyboard';
+  private graphicsQuality: GraphicsQuality = 'high';
   private gpFooterEl: HTMLDivElement | null = null;
+  private pauseQualityBtn: HTMLButtonElement | null = null;
 
   // Chest roulette state
   private chestSpinTimer: number | null = null;
@@ -82,6 +92,13 @@ export class ModalsView {
     this.inputMode = mode;
     if (this.gpFooterEl) {
       this.gpFooterEl.classList.toggle('hidden', mode !== 'gamepad');
+    }
+  }
+
+  public setGraphicsQuality(quality: GraphicsQuality): void {
+    this.graphicsQuality = quality;
+    if (this.pauseQualityBtn) {
+      this.pauseQualityBtn.textContent = `🎨 Calidad: ${QUALITY_LABELS[quality]}`;
     }
   }
 
@@ -634,6 +651,16 @@ export class ModalsView {
       this.callbacks.onRestart();
     });
 
+    const qualityBtn = document.createElement('button');
+    qualityBtn.type = 'button';
+    qualityBtn.className = 'btn btn-quality btn-sm';
+    qualityBtn.textContent = `🎨 Calidad: ${QUALITY_LABELS[this.graphicsQuality]}`;
+    qualityBtn.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.callbacks.onCycleQuality?.();
+    });
+    this.pauseQualityBtn = qualityBtn;
+
     const menuBtn = document.createElement('button');
     menuBtn.type = 'button';
     menuBtn.className = 'btn btn-danger';
@@ -643,7 +670,7 @@ export class ModalsView {
       this.callbacks.onExitToMenu();
     });
 
-    footer.append(resumeBtn, restartBtn, menuBtn);
+    footer.append(resumeBtn, restartBtn, qualityBtn, menuBtn);
     panel.appendChild(footer);
 
     this.element.appendChild(panel);
@@ -701,6 +728,18 @@ export class ModalsView {
     stagePill.className = 'pill pill--lvl';
     stagePill.textContent = stageDef.name;
     metaPills.append(stagePill, diffPill);
+    if (summary.modifiers?.turbo) {
+      const turboPill = document.createElement('span');
+      turboPill.className = 'pill pill--bonus';
+      turboPill.textContent = '⚡ TURBO';
+      metaPills.appendChild(turboPill);
+    }
+    if (summary.modifiers?.endless) {
+      const endPill = document.createElement('span');
+      endPill.className = 'pill pill--passive';
+      endPill.textContent = '♾️ INFINITO';
+      metaPills.appendChild(endPill);
+    }
 
     header.append(title, sub, metaPills);
     panel.appendChild(header);
@@ -734,6 +773,19 @@ export class ModalsView {
     }
 
     body.appendChild(statsGrid);
+
+    if ((summary.maxCombo ?? 0) > 0 || (summary.beaconsCaptured ?? 0) > 0) {
+      const extraRow = document.createElement('div');
+      extraRow.className = 'summary-extra-row';
+      const comboBadge = document.createElement('span');
+      comboBadge.className = 'pill pill--bonus';
+      comboBadge.textContent = `🔥 Racha Máx: x${formatInt(summary.maxCombo ?? 0)}`;
+      const beaconBadge = document.createElement('span');
+      beaconBadge.className = 'pill pill--lvl';
+      beaconBadge.textContent = `📡 Balizas: ${formatInt(summary.beaconsCaptured ?? 0)}`;
+      extraRow.append(comboBadge, beaconBadge);
+      body.appendChild(extraRow);
+    }
 
     if (summary.newlyUnlockedAchievements?.length > 0) {
       const achBox = document.createElement('div');

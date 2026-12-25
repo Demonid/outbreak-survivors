@@ -20,6 +20,8 @@ const SPEAKER_META: Record<StorySpeakerId, SpeakerMeta> = {
   marcus: { name: 'Marcus Cole', roleTag: 'Oficial SWAT', accentColor: '#84cc16' },
   lin: { name: 'Dra. Lin Chen', roleTag: 'Viróloga', accentColor: '#38bdf8' },
   rico: { name: 'Rico Mendoza', roleTag: 'Mecánico', accentColor: '#f59e0b' },
+  viktor: { name: 'Cpt. Viktor Koval', roleTag: 'Blindado Pesado', accentColor: '#3b82f6' },
+  kira: { name: 'Kira "Volt" Sato', roleTag: 'Asesina Cibernética', accentColor: '#a855f7' },
   command: { name: 'Comando Égida', roleTag: 'Frecuencia Segura', accentColor: '#22c55e' },
   patient_zero: { name: 'Paciente Cero', roleTag: 'Transmisión Corrupta', accentColor: '#ef4444' },
 };
@@ -55,6 +57,8 @@ const LEAD_QUIP_HIGHWAY: Record<CharacterId, string> = {
   marcus: 'Seguro quitado, cargador lleno. Vamos a abrir brecha en la Ruta 9.',
   lin: 'La carga viral aquí es brutal… pero debemos cruzar vivos.',
   rico: '¡Qué desastre de tráfico! Si encuentro chatarra, me armo una sierra nueva.',
+  viktor: 'Escudo firme y escopeta cargada. Yo voy en cabeza, síganme.',
+  kira: 'Sensores activos. Los mataré antes de que noten mi sombra.',
 };
 
 const LEAD_QUIP_CLOSE: Record<CharacterId, string> = {
@@ -62,6 +66,8 @@ const LEAD_QUIP_CLOSE: Record<CharacterId, string> = {
   marcus: '¡Formación cerrada! ¡Fuego a discreción!',
   lin: '¡Mantengan la distancia! Sus fluidos son letales.',
   rico: '¡Perfecto, justo cuando se pone divertido!',
+  viktor: '¡Detrás de mi blindaje! ¡Nadie pasa!',
+  kira: '¡Hora de encender el espectáculo eléctrico!',
 };
 
 const LEAD_HOSPITAL_ARGUE: Record<CharacterId, string> = {
@@ -69,6 +75,8 @@ const LEAD_HOSPITAL_ARGUE: Record<CharacterId, string> = {
   marcus: 'Negativo, doctora. Mis órdenes son asegurar civiles, no muestras.',
   lin: '¡Sin esa sangre nunca habrá cura! Me juego el cuello si hace falta.',
   rico: '¿Oyen ese chirrido metálico? Digan que es un ascensor viejo…',
+  viktor: 'Si hay que cruzar el infierno, lo haré con un blindaje de acero.',
+  kira: 'Corredores oscuros… perfecto para cazar acechadores.',
 };
 
 const LEAD_SUBWAY_SPOT: Record<CharacterId, string> = {
@@ -76,6 +84,8 @@ const LEAD_SUBWAY_SPOT: Record<CharacterId, string> = {
   marcus: '¡Contactos al frente y en el techo! Son sabuesos infectados.',
   lin: 'El aire huele a ozono y adrenalina mutada. Se mueven en manada.',
   rico: '¡Mala noticia! La luz no los ahuyentó… ¡les marcó la cena!',
+  viktor: 'Escucho garras raspando los rieles. ¡Preparen cartuchos!',
+  kira: 'Mis implantes marcan firmas espectrales moviéndose entre las vías.',
 };
 
 const LEAD_BIOLAB_STAND: Record<CharacterId, string> = {
@@ -83,6 +93,17 @@ const LEAD_BIOLAB_STAND: Record<CharacterId, string> = {
   marcus: 'Égida, sella el perímetro exterior. Nosotros acabamos con esto aquí.',
   lin: 'Yo ayudé a diseñar los protocolos de contención… ¡yo voy a borrarlo!',
   rico: '¡Todas las herramientas listas! Vamos a desconectar al jefe del brote.',
+  viktor: 'He sobrevivido tres cercos. Este laboratorio no será mi tumba.',
+  kira: 'Hora de sobrecargar este núcleo hasta reducirlo a cenizas.',
+};
+
+const LEAD_ROOFTOP_STAND: Record<CharacterId, string> = {
+  elena: '¡El cielo arde y el helicóptero está cerca! ¡Aguanten la azotea!',
+  marcus: '¡Perímetro de 360 grados! ¡Que ningún monstruo pise la H amarilla!',
+  lin: '¡Tengo los datos de la vacuna! ¡Solo necesitamos subir a bordo!',
+  rico: '¡A ver cuánto dura esta chatarra de helicóptero antes del despegue!',
+  viktor: '¡Mientras yo respire, la zona de aterrizaje sigue en pie!',
+  kira: '¡Que lluevan rayos sobre el helipuerto! ¡Nadie sube sin mi permiso!',
 };
 
 export function getStageIntroScene(stageId: StageId, leadChar: CharacterId): StoryScene {
@@ -221,58 +242,103 @@ export function getStageIntroScene(stageId: StageId, leadChar: CharacterId): Sto
     };
   }
 
-  // Capítulo 4: biolab
-  const backup = otherChar(leadChar, 'marcus', 'rico');
+  if (stageId === 'biolab') {
+    const backup = otherChar(leadChar, 'marcus', 'rico');
+    return {
+      id: 'intro_biolab',
+      chapterTag: 'CAPÍTULO 4',
+      title: 'La Verdad en el Núcleo',
+      stageId: 'biolab',
+      lines: [
+        makeLine(
+          leadChar,
+          'left',
+          'alert',
+          'Llegamos a Bio-Zero… pero esos tanques verdes no son de contención médica.',
+        ),
+        makeLine(
+          'lin',
+          'right',
+          'shock',
+          '¡Imposible! ¡Esas cápsulas tienen códigos de incubación! ¡No fue un accidente!',
+        ),
+        makeLine(
+          'lin',
+          'right',
+          'angry',
+          '¡El Paciente Cero no se contagió! ¡Lo fabricaron aquí abajo!',
+        ),
+        makeLine(
+          backup,
+          'right',
+          'angry',
+          '¡Comando Égida! ¿Qué diablos nos mandaron a limpiar?!',
+        ),
+        makeLine(
+          'command',
+          'right',
+          'radio',
+          '—KZZT— …señal interceptada… autorización revocada…',
+        ),
+        makeLine(
+          'patient_zero',
+          'right',
+          'angry',
+          'Bienvenidos al nido, pequeños sobrevivientes. La evolución empieza hoy.',
+        ),
+        makeLine(
+          'command',
+          'right',
+          'shock',
+          '¡Puertas blindadas sellándose! ¡Purga automática iniciada!',
+          { shout: '¡PROTOCOLO CERO!', shake: true, flash: true },
+        ),
+        makeLine(leadChar, 'left', 'angry', LEAD_BIOLAB_STAND[leadChar]),
+      ],
+    };
+  }
+
+  // Capítulo 5: rooftop
+  const tank = otherChar(leadChar, 'viktor', 'marcus');
+  const spark = otherChar(leadChar, 'kira', 'rico');
   return {
-    id: 'intro_biolab',
-    chapterTag: 'CAPÍTULO 4',
-    title: 'La Verdad en el Núcleo',
-    stageId: 'biolab',
+    id: 'intro_rooftop',
+    chapterTag: 'CAPÍTULO 5',
+    title: 'Último Vuelo — Azotea 42',
+    stageId: 'rooftop',
     lines: [
       makeLine(
-        leadChar,
-        'left',
+        tank,
+        'right',
         'alert',
-        'Llegamos a Bio-Zero… pero esos tanques verdes no son de contención médica.',
+        '¡Salimos a la Azotea 42! Un helicóptero se estrelló junto al helipuerto.',
       ),
       makeLine(
-        'lin',
+        spark,
         'right',
-        'shock',
-        '¡Imposible! ¡Esas cápsulas tienen códigos de incubación! ¡No fue un accidente!',
-      ),
-      makeLine(
-        'lin',
-        'right',
-        'angry',
-        '¡El Paciente Cero no se contagió! ¡Lo fabricaron aquí abajo!',
-      ),
-      makeLine(
-        backup,
-        'right',
-        'angry',
-        '¡Comando Égida! ¿Qué diablos nos mandaron a limpiar?!',
+        'smirk',
+        '¡El radar capta otro pájaro de Égida en camino! Pero nos ven desde toda la ciudad.',
       ),
       makeLine(
         'command',
         'right',
         'radio',
-        '—KZZT— …señal interceptada… autorización revocada…',
+        'Última transmisión: mantengan encendida la H amarilla. Es la extracción final.',
       ),
       makeLine(
         'patient_zero',
         'right',
         'angry',
-        'Bienvenidos al nido, pequeños sobrevivientes. La evolución empieza hoy.',
+        '¿Creyeron escapar del nido? ¡Mis acechadores subirán por cada muro!',
       ),
       makeLine(
-        'command',
+        spark,
         'right',
         'shock',
-        '¡Puertas blindadas sellándose! ¡Purga automática iniciada!',
-        { shout: '¡PROTOCOLO CERO!', shake: true, flash: true },
+        '¡Sombras saltando las barandas e invocadores en las esquinas! ¡Ya están aquí!',
+        { shout: '¡EVACUACIÓN!', shake: true, flash: true },
       ),
-      makeLine(leadChar, 'left', 'angry', LEAD_BIOLAB_STAND[leadChar]),
+      makeLine(leadChar, 'left', 'angry', LEAD_ROOFTOP_STAND[leadChar]),
     ],
   };
 }
@@ -360,35 +426,67 @@ export function getStageVictoryScene(stageId: StageId, leadChar: CharacterId): S
     };
   }
 
-  // Final victory epilogue: biolab
-  const squad = otherChar(leadChar, 'lin', 'marcus');
+  if (stageId === 'biolab') {
+    const squad = otherChar(leadChar, 'lin', 'marcus');
+    return {
+      id: 'victory_biolab',
+      chapterTag: 'EPÍLOGO · CAP. 4',
+      title: 'Núcleo Purgado',
+      stageId: 'biolab',
+      lines: [
+        makeLine(leadChar, 'left', 'smirk', 'Cayó… Paciente Cero ya no se mueve. ¡Lo logramos!'),
+        makeLine(
+          squad,
+          'right',
+          'smirk',
+          'Las luces de emergencia pasan a verde. ¡El núcleo viral está desactivado!',
+        ),
+        makeLine(
+          'command',
+          'right',
+          'radio',
+          '¡Suban a la Azotea 42! Helicóptero Égida Uno en descenso sobre el helipuerto.',
+          { shout: '¡EXTRACCIÓN!', shake: true, flash: true },
+        ),
+        makeLine(
+          'viktor',
+          'right',
+          'alert',
+          'Aún no celebren… oigo movimiento en las escaleras hacia la azotea.',
+        ),
+      ],
+    };
+  }
+
+  // Final victory epilogue: rooftop
+  const partner = otherChar(leadChar, 'kira', 'viktor');
   return {
-    id: 'victory_biolab',
+    id: 'victory_rooftop',
     chapterTag: 'EPÍLOGO FINAL',
-    title: 'Fin del Brote',
-    stageId: 'biolab',
+    title: 'Amanecer Sobre las Cenizas',
+    stageId: 'rooftop',
     lines: [
-      makeLine(leadChar, 'left', 'smirk', 'Cayó… Paciente Cero ya no se mueve. ¡Lo logramos!'),
+      makeLine(leadChar, 'left', 'smirk', '¡Despejado! La ciudad queda atrás entre las llamas.'),
       makeLine(
-        squad,
+        partner,
         'right',
         'smirk',
-        'Las luces de emergencia pasan a verde. ¡El núcleo viral está desactivado!',
+        '¡Égida Uno en el aire! La vacuna está a salvo y la horda no nos alcanzó.',
       ),
       makeLine(
         'command',
         'right',
         'radio',
-        'Compuertas abiertas. Helicóptero Égida Uno en descenso sobre la azotea.',
-        { shout: '¡EXTRACCIÓN!', shake: true, flash: true },
+        'Misión cumplida, escuadrón. El amanecer finalmente regresa al sector.',
+        { shout: '¡SALVADOS!', shake: true, flash: true },
       ),
       makeLine(
         'rico',
         'right',
         'smirk',
-        '¿Alguien más necesita vacaciones… lejos de cualquier zombi?',
+        '¿Alguien más necesita unas vacaciones… lejos de cualquier zombi?',
       ),
-      makeLine(leadChar, 'left', 'smirk', 'Sobrevivimos al apocalipsis. Vámonos a casa.'),
+      makeLine(leadChar, 'left', 'smirk', 'Sobrevivimos al brote. Vámonos a casa.'),
     ],
   };
 }
@@ -399,7 +497,7 @@ export function getBossCallout(bossType: EnemyTypeId, leadChar: CharacterId): Bo
       speaker: 'patient_zero',
       speakerName: SPEAKER_META.patient_zero.name,
       emotion: 'angry',
-      text: 'Mi sangre es el futuro. ¡Nadie sale vivo de Bio-Zero!',
+      text: 'Mi sangre es el futuro. ¡Nadie sale vivo de aquí!',
     };
   }
 
@@ -428,6 +526,18 @@ export function getBossCallout(bossType: EnemyTypeId, leadChar: CharacterId): Bo
         speakerName: SPEAKER_META.rico.name,
         emotion: 'smirk',
         text: '¡Ese grandulón trae un cuchillo enorme! ¡Derríbalo por su cofre!',
+      },
+      viktor: {
+        speaker: 'viktor',
+        speakerName: SPEAKER_META.viktor.name,
+        emotion: 'angry',
+        text: '¡Al fin un blanco digno de mi escopeta! ¡Yo aguanto su embestida!',
+      },
+      kira: {
+        speaker: 'kira',
+        speakerName: SPEAKER_META.kira.name,
+        emotion: 'smirk',
+        text: '¡Demasiado lento para mí! ¡A freír ese traje amarillo!',
       },
     };
     return lineByLead[leadChar];

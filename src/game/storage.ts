@@ -1,8 +1,8 @@
-import type { AchievementId, CharacterId, SaveData, StageId, UpgradeId } from './types';
+import type { AchievementId, CharacterId, GraphicsQuality, SaveData, StageId, UpgradeId } from './types';
 
 const STORAGE_KEY = 'outbreak_survivors_save_v1';
 
-const ALL_STAGE_IDS: StageId[] = ['highway', 'hospital', 'subway', 'biolab'];
+const ALL_STAGE_IDS: StageId[] = ['highway', 'hospital', 'subway', 'biolab', 'rooftop'];
 
 const ALL_UPGRADE_IDS: UpgradeId[] = [
   'might',
@@ -32,6 +32,9 @@ const ALL_ACHIEVEMENT_IDS: AchievementId[] = [
   'scrap_hoarder',
   'nightmare_mode',
   'outbreak_veteran',
+  'beacon_runner',
+  'combo_master',
+  'rooftop_escape',
 ];
 
 const DEFAULT_UPGRADE_BASE_COST: Record<UpgradeId, number> = {
@@ -104,12 +107,14 @@ export function createDefaultSave(): SaveData {
       hospital: 0,
       subway: 0,
       biolab: 0,
+      rooftop: 0,
     },
     bestKills: {
       highway: 0,
       hospital: 0,
       subway: 0,
       biolab: 0,
+      rooftop: 0,
     },
     totalRuns: 0,
     totalKills: 0,
@@ -125,6 +130,9 @@ export function createDefaultSave(): SaveData {
     maxSurvivalSec: 0,
     storyEnabled: true,
     seenStories: [],
+    graphicsQuality: 'high',
+    beaconsCaptured: 0,
+    maxCombo: 0,
   };
 }
 
@@ -157,7 +165,7 @@ function sanitizeSave(raw: unknown): SaveData {
     }
   }
 
-  const validChars: CharacterId[] = ['elena', 'marcus', 'lin', 'rico'];
+  const validChars: CharacterId[] = ['elena', 'marcus', 'lin', 'rico', 'viktor', 'kira'];
   const unlockedSet = new Set<CharacterId>(['elena']);
   if (Array.isArray(obj.unlockedCharacters)) {
     for (const c of obj.unlockedCharacters) {
@@ -172,12 +180,14 @@ function sanitizeSave(raw: unknown): SaveData {
     hospital: 0,
     subway: 0,
     biolab: 0,
+    rooftop: 0,
   };
   const bestKills: Record<StageId, number> = {
     highway: 0,
     hospital: 0,
     subway: 0,
     biolab: 0,
+    rooftop: 0,
   };
 
   for (const stage of ALL_STAGE_IDS) {
@@ -199,13 +209,17 @@ function sanitizeSave(raw: unknown): SaveData {
     bestTime.highway,
     bestTime.hospital,
     bestTime.subway,
-    bestTime.biolab
+    bestTime.biolab,
+    bestTime.rooftop
   );
   const maxSurvivalSec = Math.max(
     derivedMaxSurvival,
     safeNonNegNum(obj.maxSurvivalSec, derivedMaxSurvival)
   );
   const totalScrapEarned = Math.max(scrap, safeNonNegInt(obj.totalScrapEarned, scrap));
+  const rawQuality = obj.graphicsQuality;
+  const graphicsQuality: GraphicsQuality =
+    rawQuality === 'high' || rawQuality === 'medium' || rawQuality === 'low' ? rawQuality : 'high';
 
   return {
     scrap,
@@ -229,6 +243,9 @@ function sanitizeSave(raw: unknown): SaveData {
     seenStories: Array.isArray(obj.seenStories)
       ? Array.from(new Set(obj.seenStories.filter((s): s is string => typeof s === 'string' && s.length > 0)))
       : [],
+    graphicsQuality,
+    beaconsCaptured: safeNonNegInt(obj.beaconsCaptured, 0),
+    maxCombo: safeNonNegInt(obj.maxCombo, 0),
   };
 }
 
@@ -395,6 +412,8 @@ export function recordRunResult(
     maxWeaponLevelReached?: number;
     totalScrapEarned?: number;
     maxSurvivalSec?: number;
+    beaconsCaptured?: number;
+    maxCombo?: number;
   }
 ): { save: SaveData; newRecord: boolean } {
   const prevBestTime = data.bestTime[result.stageId] ?? 0;
@@ -444,6 +463,8 @@ export function recordRunResult(
       newTime,
       safeNonNegNum(result.maxSurvivalSec, 0)
     ),
+    beaconsCaptured: data.beaconsCaptured + safeNonNegInt(result.beaconsCaptured, 0),
+    maxCombo: Math.max(data.maxCombo, safeNonNegInt(result.maxCombo, 0)),
   };
 
   saveData(next);
@@ -475,6 +496,15 @@ export function markStorySeen(data: SaveData, sceneId: string): SaveData {
   const next: SaveData = {
     ...data,
     seenStories: [...data.seenStories, sceneId],
+  };
+  saveData(next);
+  return next;
+}
+
+export function setGraphicsQuality(data: SaveData, quality: GraphicsQuality): SaveData {
+  const next: SaveData = {
+    ...data,
+    graphicsQuality: quality,
   };
   saveData(next);
   return next;

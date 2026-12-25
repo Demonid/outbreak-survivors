@@ -147,7 +147,8 @@ export class WeaponSystem {
   }
 
   private scaledCooldown(base: number, player: PlayerEntity): number {
-    return Math.max(0.06, base * Math.max(0.25, player.stats.cooldown));
+    const frenzyMult = player.comboTier >= 3 ? 0.78 : player.comboTier >= 2 ? 0.87 : 1;
+    return Math.max(0.05, base * Math.max(0.25, player.stats.cooldown) * frenzyMult);
   }
 
   private scaledAmount(base: number, player: PlayerEntity): number {

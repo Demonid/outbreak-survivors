@@ -25,6 +25,8 @@ const DEFAULT_ACCENTS: Record<StorySpeakerId, string> = {
   marcus: '#84cc16',
   lin: '#38bdf8',
   rico: '#f59e0b',
+  viktor: '#3b82f6',
+  kira: '#a855f7',
   command: '#4ade80',
   patient_zero: '#ef4444',
 };

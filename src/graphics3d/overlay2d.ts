@@ -71,10 +71,16 @@ export class Overlay2D {
     // 5. Floating damage numbers projected from 3D world space
     this.drawDamageNumbers(ctx, state, camera, w, h);
 
-    // 6. Pulsing off-screen directional arrows pointing to unclaimed Supply Chests
+    // 6. Pulsing off-screen directional arrows pointing to unclaimed Supply Chests & Beacons
     this.drawOffscreenChestArrows(ctx, state.pickups, camera, w, h, state.elapsedSec);
+    if (state.supplyBeacon && state.supplyBeacon.active && !state.supplyBeacon.completed) {
+      this.drawOffscreenBeaconArrow(ctx, state.supplyBeacon, camera, w, h, state.elapsedSec);
+    }
 
-    // 7. Virtual touch joystick
+    // 7. Tactical Radar Minimap
+    this.drawTacticalRadar(ctx, state, w, h);
+
+    // 8. Virtual touch joystick
     if (state.touchJoystick?.active) {
       this.drawTouchJoystick(ctx, state.touchJoystick);
     }
@@ -314,6 +320,225 @@ export class Overlay2D {
       ctx.fillStyle = `rgba(224, 242, 254, ${Math.min(0.82, state.empFlash)})`;
       ctx.fillRect(0, 0, w, h);
     }
+  }
+
+  private drawOffscreenBeaconArrow(
+    ctx: CanvasRenderingContext2D,
+    beacon: NonNullable<RenderState['supplyBeacon']>,
+    camera: THREE.PerspectiveCamera,
+    w: number,
+    h: number,
+    elapsedSec: number
+  ): void {
+    const pad = 44;
+    const cx = w / 2;
+    const cy = h / 2;
+
+    this.projVec.set(toWorldX(beacon.x), 1.0, toWorldZ(beacon.y)).project(camera);
+    let sx = (this.projVec.x * 0.5 + 0.5) * w;
+    let sy = (-this.projVec.y * 0.5 + 0.5) * h;
+    if (this.projVec.z > 1) {
+      sx = w - sx;
+      sy = h - sy;
+    }
+    if (this.projVec.z >= -1 && this.projVec.z <= 1 && sx >= pad && sx <= w - pad && sy >= pad && sy <= h - pad) {
+      return;
+    }
+
+    const ang = Math.atan2(sy - cy, sx - cx);
+    const maxX = cx - pad;
+    const maxY = cy - pad - 18;
+    const cos = Math.cos(ang);
+    const sin = Math.sin(ang);
+    const t = Math.min(
+      Math.abs(cos) > 0.001 ? maxX / Math.abs(cos) : Infinity,
+      Math.abs(sin) > 0.001 ? maxY / Math.abs(sin) : Infinity
+    );
+    const ax = cx + cos * t;
+    const ay = cy + sin * t;
+    const pulse = 0.88 + Math.sin(elapsedSec * 10) * 0.12;
+
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.scale(pulse, pulse);
+    ctx.fillStyle = 'rgba(8, 20, 30, 0.9)';
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 17, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Small beacon tower glyph
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(-2, -6, 4, 13);
+    ctx.beginPath();
+    ctx.arc(0, -6, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.rotate(ang);
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.moveTo(27, 0);
+    ctx.lineTo(19, -6);
+    ctx.lineTo(19, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private drawTacticalRadar(ctx: CanvasRenderingContext2D, state: RenderState, w: number, h: number): void {
+    // Only draw radar during active runs with entities or clear viewport
+    if (state.enemies.length === 0 && state.elapsedSec === 0) return;
+
+    const isMobilePortrait = w < 640;
+    const isShortLandscape = h <= 500;
+    const size = isMobilePortrait ? 78 : isShortLandscape ? 80 : 112;
+    const r = size / 2;
+    const cx = isMobilePortrait ? w - r - 10 : isShortLandscape ? w - r - 12 : w - r - 16;
+    let cy = isMobilePortrait ? 184 + r : isShortLandscape ? 88 + r : h - r - 52;
+    if (isMobilePortrait || isShortLandscape) {
+      const topRightEl = document.querySelector('.hud-top-right');
+      if (topRightEl) {
+        const rect = topRightEl.getBoundingClientRect();
+        if (rect.height > 0) {
+          cy = Math.max(cy, Math.ceil(rect.bottom) + 12 + r);
+        }
+      }
+    }
+    const radarRange = 640; // px world radius mapped onto radar circle
+    const scale = (r - 4) / radarRange;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    // Translucent dark-glass backing + crisp clip
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(8, 12, 18, 0.72)';
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+
+    // Concentric tactical grid rings + crosshair
+    ctx.strokeStyle = 'rgba(132, 204, 22, 0.16)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.45, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.85, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-r, 0);
+    ctx.lineTo(r, 0);
+    ctx.moveTo(0, -r);
+    ctx.lineTo(0, r);
+    ctx.stroke();
+
+    // Rotating subtle sweep sector
+    const sweep = (state.elapsedSec * 2.1) % (Math.PI * 2);
+    ctx.fillStyle = 'rgba(132, 204, 22, 0.11)';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, r, sweep - 0.55, sweep);
+    ctx.closePath();
+    ctx.fill();
+
+    const px = state.player.x;
+    const py = state.player.y;
+
+    // Enemy dots (capped for crisp 60 FPS)
+    const step = state.enemies.length > 120 ? Math.ceil(state.enemies.length / 120) : 1;
+    for (let i = 0; i < state.enemies.length; i += step) {
+      const e = state.enemies[i];
+      if (e.dead || e.isBoss) continue;
+      const dx = (e.x - px) * scale;
+      const dy = (e.y - py) * scale;
+      if (dx * dx + dy * dy > (r - 2) * (r - 2)) continue;
+      ctx.fillStyle = e.type === 'stalker' ? 'rgba(192, 132, 252, 0.85)' : e.type === 'necro' ? 'rgba(16, 185, 129, 0.9)' : 'rgba(239, 68, 68, 0.78)';
+      ctx.fillRect(dx - 1.2, dy - 1.2, 2.4, 2.4);
+    }
+
+    // Active bosses (large pulsing crimson diamond/dot, clamped to edge if far)
+    for (let i = 0; i < state.enemies.length; i++) {
+      const e = state.enemies[i];
+      if (e.dead || !e.isBoss) continue;
+      let dx = (e.x - px) * scale;
+      let dy = (e.y - py) * scale;
+      const d = Math.hypot(dx, dy);
+      if (d > r - 5) {
+        dx = (dx / d) * (r - 5);
+        dy = (dy / d) * (r - 5);
+      }
+      ctx.fillStyle = '#dc2626';
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(dx, dy, 3.8 + Math.sin(state.elapsedSec * 9) * 0.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Supply chests (pulsing gold)
+    for (let i = 0; i < state.pickups.length; i++) {
+      const p = state.pickups[i];
+      if (p.type !== 'chest') continue;
+      let dx = (p.x - px) * scale;
+      let dy = (p.y - py) * scale;
+      const d = Math.hypot(dx, dy);
+      if (d > r - 5) {
+        dx = (dx / d) * (r - 5);
+        dy = (dy / d) * (r - 5);
+      }
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(dx - 2.5, dy - 2.5, 5, 5);
+    }
+
+    // Active supply beacon (pulsing cyan)
+    if (state.supplyBeacon && state.supplyBeacon.active && !state.supplyBeacon.completed) {
+      let dx = (state.supplyBeacon.x - px) * scale;
+      let dy = (state.supplyBeacon.y - py) * scale;
+      const d = Math.hypot(dx, dy);
+      if (d > r - 5) {
+        dx = (dx / d) * (r - 5);
+        dy = (dy / d) * (r - 5);
+      }
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(dx, dy, 4 + Math.sin(state.elapsedSec * 8) * 1.4, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#e0f2fe';
+      ctx.beginPath();
+      ctx.arc(dx, dy, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Player arrow at center
+    const fAng = Math.atan2(state.player.facingY, state.player.facingX);
+    ctx.save();
+    ctx.rotate(fAng);
+    ctx.fillStyle = '#a3e635';
+    ctx.beginPath();
+    ctx.moveTo(5, 0);
+    ctx.lineTo(-4, -3.2);
+    ctx.lineTo(-2, 0);
+    ctx.lineTo(-4, 3.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    ctx.restore(); // exit clip
+
+    // Outer tactical rim
+    ctx.strokeStyle = 'rgba(132, 204, 22, 0.55)';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.restore();
   }
 
   private drawTouchJoystick(

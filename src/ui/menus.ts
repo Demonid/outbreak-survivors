@@ -22,6 +22,8 @@ import {
 import type {
   CharacterId,
   DifficultyId,
+  GraphicsQuality,
+  RunModifiers,
   SaveData,
   StageId,
   UpgradeId,
@@ -37,18 +39,30 @@ import {
 export type MenuScreen = 'title' | 'setup' | 'armory' | 'evolutions' | 'achievements';
 
 export interface MenusCallbacks {
-  onStartRun: (characterId: CharacterId, stageId: StageId, difficultyId: DifficultyId) => void;
+  onStartRun: (
+    characterId: CharacterId,
+    stageId: StageId,
+    difficultyId: DifficultyId,
+    modifiers: RunModifiers
+  ) => void;
   onUnlockCharacter: (characterId: CharacterId) => void;
   onBuyUpgrade: (upgradeId: UpgradeId) => void;
   onRefundAll: () => void;
   onToggleMute: () => void;
   onToggleStory?: () => void;
   onWatchStory?: (stageId: StageId, characterId: CharacterId) => void;
+  onCycleQuality?: () => void;
   onInstallPwa?: () => void;
   onUiClick: () => void;
 }
 
-const CHARACTER_ORDER: CharacterId[] = ['elena', 'marcus', 'lin', 'rico'];
+const CHARACTER_ORDER: CharacterId[] = ['elena', 'marcus', 'lin', 'rico', 'viktor', 'kira'];
+
+const QUALITY_LABELS: Record<GraphicsQuality, string> = {
+  high: 'ALTA',
+  medium: 'MEDIA',
+  low: 'BAJA',
+};
 
 export class MenusView {
   public readonly element: HTMLDivElement;
@@ -61,12 +75,15 @@ export class MenusView {
   private selectedCharacter: CharacterId = 'elena';
   private selectedStage: StageId = 'highway';
   private selectedDifficulty: DifficultyId = 'normal';
+  private selectedModifiers: RunModifiers = { turbo: false, endless: false };
+  private graphicsQuality: GraphicsQuality = 'high';
   private inputMode: InputHintMode = 'keyboard';
   private controllerLabel = 'Xbox';
   private installAvailable = false;
 
   private titleGpPill: HTMLSpanElement | null = null;
   private installBtn: HTMLButtonElement | null = null;
+  private qualityBtn: HTMLButtonElement | null = null;
   private menuGpFooter: HTMLDivElement | null = null;
 
   constructor(icons: IconProvider, callbacks: MenusCallbacks) {
@@ -133,6 +150,17 @@ export class MenusView {
 
   public getSelectedDifficulty(): DifficultyId {
     return this.selectedDifficulty;
+  }
+
+  public getSelectedModifiers(): RunModifiers {
+    return { ...this.selectedModifiers };
+  }
+
+  public setGraphicsQuality(quality: GraphicsQuality): void {
+    this.graphicsQuality = quality;
+    if (this.qualityBtn) {
+      this.qualityBtn.textContent = `🎨 CALIDAD: ${QUALITY_LABELS[quality]}`;
+    }
   }
 
   public setInputHintMode(mode: InputHintMode, controllerLabel?: string): void {
@@ -347,7 +375,19 @@ export class MenusView {
     });
     this.installBtn = installBtn;
 
-    actions.append(playBtn, row, installBtn);
+    const qualityBtn = document.createElement('button');
+    qualityBtn.type = 'button';
+    qualityBtn.className = 'btn btn-quality btn-sm btn-block';
+    const q = save.graphicsQuality ?? this.graphicsQuality;
+    this.graphicsQuality = q;
+    qualityBtn.textContent = `🎨 CALIDAD: ${QUALITY_LABELS[q]}`;
+    qualityBtn.addEventListener('click', () => {
+      this.callbacks.onUiClick();
+      this.callbacks.onCycleQuality?.();
+    });
+    this.qualityBtn = qualityBtn;
+
+    actions.append(playBtn, row, qualityBtn, installBtn);
     card.appendChild(actions);
 
     // Stats strip
@@ -573,10 +613,61 @@ export class MenusView {
 
     body.appendChild(diffGrid);
 
-    // Stages (4)
+    // Run Modifiers
+    const modLabel = document.createElement('h3');
+    modLabel.className = 'section-label';
+    modLabel.textContent = 'Modificadores de Partida';
+    body.appendChild(modLabel);
+
+    const modRow = document.createElement('div');
+    modRow.className = 'modifier-row';
+
+    const makeModChip = (
+      key: 'turbo' | 'endless',
+      titleTxt: string,
+      descTxt: string
+    ): HTMLButtonElement => {
+      const active = this.selectedModifiers[key];
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = active
+        ? `modifier-chip modifier-chip--${key} modifier-chip--active`
+        : `modifier-chip modifier-chip--${key}`;
+      chip.setAttribute('data-gp-focusable', 'true');
+
+      const info = document.createElement('div');
+      info.className = 'modifier-chip-info';
+      const t = document.createElement('span');
+      t.className = 'modifier-chip-title';
+      t.textContent = titleTxt;
+      const d = document.createElement('span');
+      d.className = 'modifier-chip-desc';
+      d.textContent = descTxt;
+      info.append(t, d);
+
+      const statePill = document.createElement('span');
+      statePill.className = 'modifier-state-pill';
+      statePill.textContent = active ? 'ACTIVO' : 'OFF';
+
+      chip.append(info, statePill);
+      chip.addEventListener('click', () => {
+        this.callbacks.onUiClick();
+        this.selectedModifiers[key] = !this.selectedModifiers[key];
+        this.render();
+      });
+      return chip;
+    };
+
+    modRow.append(
+      makeModChip('turbo', '⚡ TURBO (10m)', '1.45× ritmo, +35% XP, +20% Chatarra'),
+      makeModChip('endless', '♾️ INFINITO', 'Sigue tras Paciente Cero con oleadas infinitas')
+    );
+    body.appendChild(modRow);
+
+    // Stages (5)
     const stageLabel = document.createElement('h3');
     stageLabel.className = 'section-label';
-    stageLabel.textContent = 'Elige el Escenario (4 Mapas)';
+    stageLabel.textContent = `Elige el Escenario (${STAGE_IDS.length} Mapas)`;
     body.appendChild(stageLabel);
 
     const stageGrid = document.createElement('div');
@@ -699,7 +790,12 @@ export class MenusView {
     startBtn.textContent = 'COMENZAR PARTIDA';
     startBtn.addEventListener('click', () => {
       this.callbacks.onUiClick();
-      this.callbacks.onStartRun(this.selectedCharacter, this.selectedStage, this.selectedDifficulty);
+      this.callbacks.onStartRun(
+        this.selectedCharacter,
+        this.selectedStage,
+        this.selectedDifficulty,
+        { ...this.selectedModifiers }
+      );
     });
 
     footer.append(summaryText, startBtn);

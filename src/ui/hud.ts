@@ -15,6 +15,7 @@ export interface HudCallbacks {
   onTogglePause: () => void;
   onCycleCamera?: () => void;
   onToggleFullscreen?: () => void;
+  onDash?: () => void;
 }
 
 const MAX_SLOTS = 6;
@@ -41,6 +42,25 @@ export class HudView {
   private clockEl!: HTMLDivElement;
   private clockCur!: HTMLSpanElement;
   private clockTarget!: HTMLSpanElement;
+  private clockBadgesEl!: HTMLDivElement;
+  private turboPillEl!: HTMLSpanElement;
+  private endlessPillEl!: HTMLSpanElement;
+  private beaconPillEl!: HTMLSpanElement;
+
+  private comboWrapEl!: HTMLDivElement;
+  private comboCountEl!: HTMLSpanElement;
+  private comboLabelEl!: HTMLSpanElement;
+  private comboFillEl!: HTMLDivElement;
+  private lastComboCount = -1;
+  private lastComboTier = -1;
+  private lastComboKey = '';
+  private lastBeaconKey = '';
+  private lastModKey = '';
+
+  private dashBtnEl!: HTMLButtonElement;
+  private dashFillEl!: HTMLDivElement;
+  private dashLabelEl!: HTMLSpanElement;
+  private lastDashKey = '';
 
   private killsVal!: HTMLSpanElement;
   private scrapVal!: HTMLSpanElement;
@@ -152,7 +172,19 @@ export class HudView {
     this.clockTarget.className = 'hud-clock-target';
     this.clockTarget.textContent = '/ 15:00';
     this.clockEl.append(this.clockCur, this.clockTarget);
-    clockWrap.appendChild(this.clockEl);
+
+    this.clockBadgesEl = document.createElement('div');
+    this.clockBadgesEl.className = 'hud-clock-badges';
+    this.turboPillEl = document.createElement('span');
+    this.turboPillEl.className = 'hud-turbo-pill hidden';
+    this.turboPillEl.textContent = '⚡ TURBO';
+    this.endlessPillEl = document.createElement('span');
+    this.endlessPillEl.className = 'hud-endless-pill hidden';
+    this.beaconPillEl = document.createElement('span');
+    this.beaconPillEl.className = 'hud-beacon-pill hidden';
+    this.clockBadgesEl.append(this.turboPillEl, this.endlessPillEl, this.beaconPillEl);
+
+    clockWrap.append(this.clockEl, this.clockBadgesEl);
 
     // Top-right pills + controls
     const topRight = document.createElement('div');
@@ -305,6 +337,48 @@ export class HudView {
     hpTrack.appendChild(this.hpFill);
     this.hpWrap.append(hpHeader, hpTrack);
 
+    // Live Combo / Frenzy badge
+    this.comboWrapEl = document.createElement('div');
+    this.comboWrapEl.className = 'hud-combo hidden';
+    const comboTop = document.createElement('div');
+    comboTop.className = 'hud-combo-top';
+    this.comboCountEl = document.createElement('span');
+    this.comboCountEl.className = 'hud-combo-count';
+    this.comboLabelEl = document.createElement('span');
+    this.comboLabelEl.className = 'hud-combo-label';
+    comboTop.append(this.comboCountEl, this.comboLabelEl);
+    const comboTrack = document.createElement('div');
+    comboTrack.className = 'hud-combo-track';
+    this.comboFillEl = document.createElement('div');
+    this.comboFillEl.className = 'hud-combo-fill';
+    comboTrack.appendChild(this.comboFillEl);
+    this.comboWrapEl.append(comboTop, comboTrack);
+
+    // Ergonomic floating Dash button (safe for multi-touch left joystick)
+    this.dashBtnEl = document.createElement('button');
+    this.dashBtnEl.type = 'button';
+    this.dashBtnEl.className = 'hud-dash-btn';
+    this.dashBtnEl.title = 'Impulso táctico (ESPACIO / SHIFT / RT)';
+    this.dashBtnEl.setAttribute('aria-label', 'Impulso táctico Dash');
+    this.dashFillEl = document.createElement('div');
+    this.dashFillEl.className = 'hud-dash-fill';
+    const dashIcon = document.createElement('span');
+    dashIcon.className = 'hud-dash-icon';
+    dashIcon.textContent = '⚡';
+    this.dashLabelEl = document.createElement('span');
+    this.dashLabelEl.className = 'hud-dash-label';
+    this.dashLabelEl.textContent = 'DASH';
+    this.dashBtnEl.append(this.dashFillEl, dashIcon, this.dashLabelEl);
+    this.dashBtnEl.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.callbacks.onDash?.();
+    });
+    this.dashBtnEl.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+
     // Subtle controls hint
     this.controlsHintEl = document.createElement('div');
     this.controlsHintEl.className = 'hud-controls-hint';
@@ -314,10 +388,12 @@ export class HudView {
       xpWrap,
       topRow,
       this.bossWrap,
+      this.comboWrapEl,
       this.toastEl,
       this.achToastEl,
       this.radioEl,
       this.hpWrap,
+      this.dashBtnEl,
       this.controlsHintEl
     );
   }
@@ -353,13 +429,13 @@ export class HudView {
       const shortLabel = this.controllerLabel.replace(/^Control\s+/i, '').toUpperCase() || 'CONTROL';
       this.gpPillEl.textContent = `🎮 ${shortLabel}`;
       this.gpPillEl.classList.remove('hidden');
-      this.controlsHintEl.textContent = '🎮 STICK MOVER • [Y] CÁMARA • [START] PAUSA';
+      this.controlsHintEl.textContent = '🎮 STICK MOVER • [RT/A] DASH • [Y] CÁMARA • [START] PAUSA';
     } else if (this.inputMode === 'touch') {
       this.gpPillEl.classList.add('hidden');
-      this.controlsHintEl.textContent = 'ARRASTRA PARA MOVERTE • TOCA 🎥 PARA CÁMARA';
+      this.controlsHintEl.textContent = 'ARRASTRA PARA MOVERTE • ⚡ DASH • 🎥 CÁMARA';
     } else {
       this.gpPillEl.classList.add('hidden');
-      this.controlsHintEl.textContent = 'WASD / FLECHAS • C CÁMARA • ESC PAUSA';
+      this.controlsHintEl.textContent = 'WASD / FLECHAS • ESPACIO DASH • C CÁMARA • ESC PAUSA';
     }
   }
 
@@ -568,6 +644,80 @@ export class HudView {
     // Wave alert passed via HudState
     if (state.waveAlert && state.waveAlert !== this.lastWaveAlert) {
       this.showWaveAlert(state.waveAlert);
+    }
+
+    // Run modifiers & Endless wave pills
+    const modKey = `${state.modifiers?.turbo ? 1 : 0}:${state.modifiers?.endless ? 1 : 0}:${state.endlessWave ?? 0}`;
+    if (modKey !== this.lastModKey) {
+      this.lastModKey = modKey;
+      this.turboPillEl.classList.toggle('hidden', !state.modifiers?.turbo);
+      const showEndless = Boolean(state.modifiers?.endless && (state.endlessWave ?? 0) > 0);
+      this.endlessPillEl.classList.toggle('hidden', !showEndless);
+      if (showEndless) {
+        this.endlessPillEl.textContent = `♾️ OLEADA ${state.endlessWave}`;
+      }
+    }
+
+    // Beacon progress pill
+    const beaconPct = state.beaconProgress !== undefined
+      ? Math.max(0, Math.min(100, Math.round(state.beaconProgress * 100)))
+      : -1;
+    const beaconKey = String(beaconPct);
+    if (beaconKey !== this.lastBeaconKey) {
+      this.lastBeaconKey = beaconKey;
+      if (beaconPct >= 0) {
+        this.beaconPillEl.classList.remove('hidden');
+        this.beaconPillEl.textContent = beaconPct > 0 ? `📡 BALIZA ${beaconPct}%` : '📡 BALIZA ACTIVA';
+      } else {
+        this.beaconPillEl.classList.add('hidden');
+      }
+    }
+
+    // Combo / Frenzy badge
+    const comboCount = state.comboCount ?? 0;
+    const comboTier = state.comboTier ?? 0;
+    const comboTimer = state.comboTimer ?? 0;
+    const comboKey = `${comboCount}:${comboTier}:${Math.round(comboTimer * 10)}`;
+    if (comboKey !== this.lastComboKey) {
+      this.lastComboKey = comboKey;
+      if (comboCount >= 5 && comboTimer > 0) {
+        this.comboWrapEl.classList.remove('hidden', 'hud-combo--tier-1', 'hud-combo--tier-2', 'hud-combo--tier-3');
+        if (comboTier > 0) {
+          this.comboWrapEl.classList.add(`hud-combo--tier-${comboTier}`);
+        }
+        this.comboCountEl.textContent = `x${comboCount}`;
+        this.comboLabelEl.textContent =
+          comboTier === 3
+            ? '¡IMPARABLE!'
+            : comboTier === 2
+              ? '¡MASACRE!'
+              : comboTier === 1
+                ? '¡FRENESÍ!'
+                : 'RACHA';
+        this.comboFillEl.style.width = `${Math.max(0, Math.min(100, (comboTimer / 4.0) * 100)).toFixed(0)}%`;
+        if (comboCount > this.lastComboCount || comboTier > this.lastComboTier) {
+          this.comboWrapEl.classList.remove('hud-combo--pop');
+          void this.comboWrapEl.offsetWidth;
+          this.comboWrapEl.classList.add('hud-combo--pop');
+        }
+      } else {
+        this.comboWrapEl.classList.add('hidden');
+      }
+      this.lastComboCount = comboCount;
+      this.lastComboTier = comboTier;
+    }
+
+    // Dash button cooldown
+    const dashCd = Math.max(0, state.dashCooldown ?? 0);
+    const dashMax = Math.max(0.1, state.dashMaxCooldown ?? 4.5);
+    const dashKey = `${dashCd > 0.05 ? dashCd.toFixed(1) : '0'}:${dashMax.toFixed(1)}`;
+    if (dashKey !== this.lastDashKey) {
+      this.lastDashKey = dashKey;
+      const ready = dashCd <= 0.05;
+      this.dashBtnEl.classList.toggle('hud-dash-btn--cooldown', !ready);
+      const ratio = ready ? 1 : Math.max(0, Math.min(1, 1 - dashCd / dashMax));
+      this.dashFillEl.style.height = `${(ratio * 100).toFixed(0)}%`;
+      this.dashLabelEl.textContent = ready ? 'DASH' : `${dashCd.toFixed(1)}s`;
     }
   }
 

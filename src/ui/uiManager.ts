@@ -5,10 +5,12 @@ import type {
   ChestReward,
   DifficultyId,
   GamePhase,
+  GraphicsQuality,
   HudState,
   LevelUpOption,
   PassiveInstance,
   PlayerStats,
+  RunModifiers,
   RunSummary,
   SaveData,
   StageId,
@@ -28,7 +30,12 @@ export type { IconProvider } from './icons';
 export type { PortraitProvider } from './cutscene';
 
 export interface UIManagerCallbacks {
-  onStartRun: (characterId: CharacterId, stageId: StageId, difficultyId: DifficultyId) => void;
+  onStartRun: (
+    characterId: CharacterId,
+    stageId: StageId,
+    difficultyId: DifficultyId,
+    modifiers?: RunModifiers
+  ) => void;
   onUnlockCharacter: (characterId: CharacterId) => void;
   onBuyUpgrade: (upgradeId: UpgradeId) => void;
   onRefundAll: () => void;
@@ -41,6 +48,8 @@ export interface UIManagerCallbacks {
   onExitToMenu: () => void;
   onToggleMute: () => void;
   onCycleCamera?: () => void;
+  onCycleQuality?: () => void;
+  onDash?: () => void;
   onToggleFullscreen?: () => void;
   onInstallPwa?: () => void;
   onToggleStory?: () => void;
@@ -102,10 +111,12 @@ export class UIManager {
         click();
         this.callbacks.onToggleFullscreen?.();
       },
+      onDash: () => this.callbacks.onDash?.(),
     });
 
     this.menus = new MenusView(icons, {
-      onStartRun: (charId, stageId, diffId) => this.callbacks.onStartRun(charId, stageId, diffId),
+      onStartRun: (charId, stageId, diffId, mods) =>
+        this.callbacks.onStartRun(charId, stageId, diffId, mods),
       onUnlockCharacter: (charId) => this.callbacks.onUnlockCharacter(charId),
       onBuyUpgrade: (upId) => this.callbacks.onBuyUpgrade(upId),
       onRefundAll: () => this.callbacks.onRefundAll(),
@@ -115,6 +126,7 @@ export class UIManager {
       },
       onToggleStory: () => this.callbacks.onToggleStory?.(),
       onWatchStory: (stageId, charId) => this.callbacks.onWatchStory?.(stageId, charId),
+      onCycleQuality: () => this.callbacks.onCycleQuality?.(),
       onInstallPwa: () => {
         click();
         this.callbacks.onInstallPwa?.();
@@ -139,6 +151,7 @@ export class UIManager {
         this.callbacks.onExitToMenu();
         this.openMenuScreen('armory');
       },
+      onCycleQuality: () => this.callbacks.onCycleQuality?.(),
       onUiClick: click,
       onChestTick: () => this.callbacks.onChestTick?.(),
       onChestReveal: (hasEvo) => this.callbacks.onChestReveal?.(hasEvo),
@@ -295,6 +308,15 @@ export class UIManager {
 
   public getSelectedDifficulty(): DifficultyId {
     return this.menus.getSelectedDifficulty();
+  }
+
+  public getSelectedModifiers(): RunModifiers {
+    return this.menus.getSelectedModifiers();
+  }
+
+  public setGraphicsQuality(quality: GraphicsQuality): void {
+    this.menus.setGraphicsQuality(quality);
+    this.modals.setGraphicsQuality(quality);
   }
 
   public setInputHintMode(mode: InputHintMode, controllerLabel?: string): void {

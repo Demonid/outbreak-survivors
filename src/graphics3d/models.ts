@@ -69,6 +69,8 @@ const ZOMBIE_TYPES: ZombieArchetype[] = [
   'spitter',
   'bloater',
   'hound',
+  'stalker',
+  'necro',
 ];
 
 const ZOMBIE_CAPACITY = 160;
@@ -301,6 +303,18 @@ function buildSurvivorRig(id: CharacterId): SurvivorRig {
     accentIntensity = 0.9;
     accentRoughness = 0.22;
     accentMetalness = 0.55;
+  } else if (id === 'viktor') {
+    accentColor = 0x60a5fa;
+    accentEmissive = 0x2563eb;
+    accentIntensity = 1.65;
+    accentRoughness = 0.18;
+    accentMetalness = 0.35;
+  } else if (id === 'kira') {
+    accentColor = 0x22d3ee;
+    accentEmissive = 0x06b6d4;
+    accentIntensity = 2.4;
+    accentRoughness = 0.12;
+    accentMetalness = 0.25;
   }
 
   const accentMat = new THREE.MeshStandardMaterial({
@@ -625,7 +639,7 @@ function buildSurvivorRig(id: CharacterId): SurvivorRig {
     );
     vial.position.set(0, 0.11, 0.08);
     weapon.add(vial);
-  } else {
+  } else if (id === 'rico') {
     // Rico: high-vis orange/navy mechanic jumpsuit, amber goggles, spinning mini-saw
     body.add(
       makeMesh(
@@ -728,6 +742,238 @@ function buildSurvivorRig(id: CharacterId): SurvivorRig {
     sawDisc.position.set(0, 0.02, 0.3);
     weapon.add(sawDisc);
     spinPart = sawDisc;
+  } else if (id === 'viktor') {
+    // Cpt. Viktor "Tanque" Koval: bulky dark-navy riot armor, tactical shield on back, heavy riot shotgun
+    const navy = 0x172554;
+    const armor = 0x1e293b;
+    const slate = 0x334155;
+    const steel = 0x64748b;
+    const blueStripe = 0x2563eb;
+
+    body.add(
+      makeMesh(
+        [
+          // Bulky armored torso + chest rig
+          box(0.54, 0.52, 0.34, 0, 0.26, 0, navy),
+          box(0.56, 0.38, 0.37, 0, 0.28, 0.01, armor),
+          box(0.38, 0.08, 0.06, 0, 0.37, 0.2, blueStripe), // riot chest bar
+          box(0.16, 0.14, 0.08, -0.16, 0.18, 0.2, slate), // shell pouch
+          box(0.16, 0.14, 0.08, 0.16, 0.18, 0.2, slate), // shell pouch
+          // Heavy curved pauldrons
+          box(0.22, 0.2, 0.32, 0.32, 0.44, 0, armor, 0, 0, -0.16),
+          box(0.22, 0.2, 0.32, -0.32, 0.44, 0, armor, 0, 0, 0.16),
+          box(0.54, 0.1, 0.36, 0, 0.04, 0, 0x0f172a), // heavy belt
+          // Tactical ballistic shield strapped diagonally across back
+          box(0.56, 0.82, 0.065, 0, 0.28, -0.26, armor, 0.06, 0, 0.12),
+          box(0.6, 0.07, 0.08, 0.04, 0.67, -0.24, steel, 0.06, 0, 0.12), // top rim
+          box(0.6, 0.07, 0.08, -0.04, -0.11, -0.28, steel, 0.06, 0, 0.12), // bottom rim
+          box(0.46, 0.1, 0.08, 0, 0.38, -0.295, blueStripe, 0.06, 0, 0.12), // blue tactical stripe
+          box(0.32, 0.09, 0.085, 0.02, 0.54, -0.28, 0x0f172a, 0.06, 0, 0.12), // viewport slit
+        ],
+        bodyMat
+      )
+    );
+    // Glowing blue badge/viewport accent on back shield
+    const shieldLight = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.04, 0.02),
+      accentMat
+    );
+    shieldLight.position.set(0.02, 0.54, -0.32);
+    shieldLight.rotation.z = 0.12;
+    body.add(shieldLight);
+
+    head.add(
+      makeMesh(
+        [
+          box(0.34, 0.3, 0.31, 0, 0.15, 0, 0x1e293b), // dark balaclava
+          box(0.41, 0.24, 0.39, 0, 0.27, -0.01, navy), // heavy riot helmet
+          box(0.43, 0.06, 0.42, 0, 0.19, 0.02, slate), // rim
+          box(0.32, 0.12, 0.06, 0, 0.14, 0.18, 0x0f172a), // face shield backing
+          box(0.09, 0.1, 0.1, 0.22, 0.19, 0, slate), // side guard L
+          box(0.09, 0.1, 0.1, -0.22, 0.19, 0, slate), // side guard R
+        ],
+        bodyMat
+      )
+    );
+    const riotVisor = new THREE.Mesh(
+      new THREE.BoxGeometry(0.31, 0.085, 0.055),
+      accentMat
+    );
+    riotVisor.position.set(0, 0.16, 0.185);
+    head.add(riotVisor);
+
+    leftLeg.add(
+      makeMesh(
+        [
+          box(0.2, 0.36, 0.22, 0, -0.18, 0, navy),
+          box(0.21, 0.13, 0.09, 0, -0.21, 0.11, armor), // heavy knee guard
+          box(0.22, 0.16, 0.27, 0, -0.44, 0.03, 0x0f172a), // armored boot
+        ],
+        bodyMat
+      )
+    );
+    rightLeg.add(
+      makeMesh(
+        [
+          box(0.2, 0.36, 0.22, 0, -0.18, 0, navy),
+          box(0.21, 0.13, 0.09, 0, -0.21, 0.11, armor),
+          box(0.22, 0.16, 0.27, 0, -0.44, 0.03, 0x0f172a),
+        ],
+        bodyMat
+      )
+    );
+
+    leftArm.position.x = 0.32;
+    rightArm.position.x = -0.32;
+    leftArm.add(
+      makeMesh(
+        [
+          box(0.17, 0.32, 0.18, 0, -0.16, 0, navy),
+          box(0.18, 0.14, 0.19, 0, -0.22, 0.01, armor), // forearm guard
+          box(0.14, 0.11, 0.14, 0, -0.35, 0.01, 0x0f172a), // gauntlet
+        ],
+        bodyMat
+      )
+    );
+    rightArm.add(
+      makeMesh(
+        [
+          box(0.17, 0.32, 0.18, 0, -0.16, 0, navy),
+          box(0.18, 0.14, 0.19, 0, -0.22, 0.01, armor),
+          box(0.14, 0.11, 0.14, 0, -0.35, 0.01, 0x0f172a),
+        ],
+        bodyMat
+      )
+    );
+
+    // Heavy riot shotgun pointing forward
+    weapon.add(
+      makeMesh(
+        [
+          box(0.085, 0.13, 0.26, 0, 0.03, -0.02, 0x0f172a), // heavy stock
+          box(0.095, 0.12, 0.32, 0, 0.05, 0.18, armor), // receiver
+          cyl(0.036, 0.036, 0.44, 8, 0, 0.08, 0.48, 0x334155, Math.PI / 2, 0, 0), // top barrel
+          cyl(0.03, 0.03, 0.36, 8, 0, 0.02, 0.44, 0x1e293b, Math.PI / 2, 0, 0), // tube mag
+          box(0.08, 0.08, 0.18, 0, 0.015, 0.4, 0x475569), // ribbed pump grip
+          box(0.05, 0.04, 0.08, 0, 0.13, 0.22, blueStripe), // tactical optic
+        ],
+        bodyMat
+      )
+    );
+    const frontSight = new THREE.Mesh(
+      new THREE.BoxGeometry(0.032, 0.032, 0.045),
+      accentMat
+    );
+    frontSight.position.set(0, 0.12, 0.65);
+    weapon.add(frontSight);
+  } else {
+    // Kira "Volt" Sato: sleek obsidian/violet cyberpunk hood & scarf, glowing cyan visor strip, dual crackling electric gauntlets
+    const obsidian = 0x18181b;
+    const violet = 0x581c87;
+    const brightViolet = 0x9333ea;
+    const slate = 0x27272a;
+
+    body.add(
+      makeMesh(
+        [
+          box(0.39, 0.46, 0.22, 0, 0.24, 0, obsidian), // sleek cyber jacket
+          box(0.41, 0.12, 0.25, 0, 0.43, 0.02, violet), // layered cyber scarf
+          box(0.11, 0.04, 0.28, 0.1, 0.36, -0.2, brightViolet, 0.42, 0.24, 0), // scarf tail L
+          box(0.09, 0.04, 0.24, -0.09, 0.33, -0.19, violet, 0.5, -0.22, 0), // scarf tail R
+          box(0.1, 0.36, 0.04, -0.12, 0.24, 0.11, brightViolet), // neon lapel trim
+          box(0.1, 0.36, 0.04, 0.12, 0.24, 0.11, brightViolet),
+          box(0.4, 0.07, 0.24, 0, 0.04, 0, slate), // sleek belt
+          box(0.22, 0.24, 0.11, 0, 0.25, -0.15, slate), // compact capacitor pack
+        ],
+        bodyMat
+      )
+    );
+    const coreCell = new THREE.Mesh(
+      new THREE.BoxGeometry(0.12, 0.16, 0.05),
+      accentMat
+    );
+    coreCell.position.set(0, 0.25, -0.21);
+    body.add(coreCell);
+
+    head.add(
+      makeMesh(
+        [
+          box(0.29, 0.28, 0.27, 0, 0.14, 0, 0x0f172a), // shadow-masked face
+          box(0.36, 0.34, 0.35, 0, 0.18, -0.03, obsidian), // cyberpunk hood
+          box(0.38, 0.07, 0.36, 0, 0.31, -0.01, violet), // hood trim
+          cone(0.14, 0.22, 4, 0, 0.32, -0.22, obsidian, -0.85, Math.PI / 4, 0), // pointed hood back
+          box(0.27, 0.09, 0.05, 0, 0.07, 0.13, violet), // lower tech mask
+        ],
+        bodyMat
+      )
+    );
+    // Glowing cyan visor strip
+    const visorStrip = new THREE.Mesh(
+      new THREE.BoxGeometry(0.29, 0.068, 0.06),
+      accentMat
+    );
+    visorStrip.position.set(0, 0.17, 0.135);
+    head.add(visorStrip);
+
+    leftLeg.add(
+      makeMesh(
+        [
+          box(0.15, 0.36, 0.17, 0, -0.18, 0, obsidian),
+          box(0.16, 0.05, 0.18, 0, -0.28, 0.01, brightViolet), // boot trim
+          box(0.16, 0.15, 0.24, 0, -0.44, 0.03, slate),
+        ],
+        bodyMat
+      )
+    );
+    rightLeg.add(
+      makeMesh(
+        [
+          box(0.15, 0.36, 0.17, 0, -0.18, 0, obsidian),
+          box(0.16, 0.05, 0.18, 0, -0.28, 0.01, brightViolet),
+          box(0.16, 0.15, 0.24, 0, -0.44, 0.03, slate),
+        ],
+        bodyMat
+      )
+    );
+
+    // Dual crackling electric gauntlets on BOTH arms
+    const buildGauntlet = (sideSign: number, armGroup: THREE.Group) => {
+      armGroup.add(
+        makeMesh(
+          [
+            box(0.125, 0.2, 0.135, 0, -0.1, 0, obsidian), // upper sleeve
+            box(0.175, 0.24, 0.185, 0, -0.28, 0.02, violet), // bulky cyber gauntlet
+            box(0.185, 0.05, 0.195, 0, -0.21, 0.02, slate), // knuckle cuff
+            cone(0.032, 0.16, 4, sideSign * 0.075, -0.34, 0.14, 0x9333ea, Math.PI / 2, 0, 0), // prong
+          ],
+          bodyMat
+        )
+      );
+      const coil = new THREE.Mesh(
+        new THREE.TorusGeometry(0.105, 0.022, 6, 12),
+        accentMat
+      );
+      coil.rotation.x = Math.PI / 2;
+      coil.position.set(0, -0.31, 0.02);
+      armGroup.add(coil);
+      const arcTip = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.068, 0),
+        accentMat
+      );
+      arcTip.position.set(0, -0.38, 0.12);
+      armGroup.add(arcTip);
+    };
+    buildGauntlet(1, leftArm);
+    buildGauntlet(-1, rightArm);
+
+    // Subtle floating electric spark ring at right weapon socket
+    const emitter = new THREE.Mesh(
+      new THREE.TorusGeometry(0.11, 0.02, 6, 12),
+      accentMat
+    );
+    emitter.position.set(0, -0.02, 0.08);
+    weapon.add(emitter);
+    spinPart = emitter;
   }
 
   enableShadows(root, true, true);
@@ -880,35 +1126,102 @@ function buildZombieGeometry(type: ZombieArchetype): THREE.BufferGeometry {
     ]);
   }
 
-  // hound: low quadruped dark-crimson infected dog with glowing eyes & jagged spine
-  const fur = 0x4c0519;
-  const flesh = 0x881337;
-  const bone = 0xe7e5e4;
+  if (type === 'hound') {
+    // hound: low quadruped dark-crimson infected dog with glowing eyes & jagged spine
+    const fur = 0x4c0519;
+    const flesh = 0x881337;
+    const bone = 0xe7e5e4;
+    return mergeColoredGeometries([
+      // 4 agile legs
+      box(0.1, 0.38, 0.11, 0.15, 0.19, 0.36, fur, -0.2, 0, 0),
+      box(0.1, 0.38, 0.11, -0.15, 0.19, 0.36, fur, 0.2, 0, 0),
+      box(0.11, 0.4, 0.13, 0.16, 0.2, -0.34, fur, 0.25, 0, 0),
+      box(0.11, 0.4, 0.13, -0.16, 0.2, -0.34, fur, -0.25, 0, 0),
+      // Ribby arched torso
+      box(0.34, 0.3, 0.52, 0, 0.46, 0.16, flesh, 0.06, 0, 0),
+      box(0.28, 0.24, 0.42, 0, 0.41, -0.24, fur, -0.12, 0, 0),
+      // Jagged bone spine crest
+      cone(0.055, 0.18, 4, 0, 0.67, 0.22, bone, -0.3, 0, 0),
+      cone(0.05, 0.16, 4, 0, 0.64, 0.02, bone, -0.35, 0, 0),
+      cone(0.045, 0.14, 4, 0, 0.58, -0.18, bone, -0.4, 0, 0),
+      // Tail stub
+      box(0.06, 0.06, 0.26, 0, 0.46, -0.5, fur, 0.5, 0, 0),
+      // Head + snarling jaw + glowing red eyes
+      box(0.26, 0.24, 0.28, 0, 0.54, 0.5, flesh),
+      box(0.16, 0.12, 0.22, 0, 0.49, 0.68, 0x9f1239), // snout
+      box(0.04, 0.06, 0.04, 0.05, 0.44, 0.74, bone), // fang
+      box(0.04, 0.06, 0.04, -0.05, 0.44, 0.74, bone), // fang
+      box(0.055, 0.045, 0.04, 0.075, 0.58, 0.64, 0xff2222),
+      box(0.055, 0.045, 0.04, -0.075, 0.58, 0.64, 0xff2222),
+      // Pointed torn ears
+      cone(0.05, 0.14, 4, 0.1, 0.71, 0.46, fur),
+      cone(0.05, 0.14, 4, -0.1, 0.71, 0.46, fur),
+    ]);
+  }
+
+  if (type === 'stalker') {
+    // Low agile dark-violet hunched mutant with glowing magenta eyes & long razor claws
+    const body = 0x2e1065;
+    const hide = 0x4c1d95;
+    const dark = 0x1e1b4b;
+    const magenta = 0xff2df7;
+    const claw = 0xe9d5ff;
+    return mergeColoredGeometries([
+      // Crouched digitigrade predator legs
+      box(0.12, 0.4, 0.14, 0.15, 0.2, 0.1, dark, -0.48, 0, 0),
+      box(0.12, 0.4, 0.14, -0.15, 0.2, -0.08, dark, 0.42, 0, 0),
+      // Hunched sinewy torso
+      box(0.38, 0.42, 0.28, 0, 0.58, 0.08, body, 0.62, 0, 0),
+      // Dorsal shadow spikes
+      cone(0.055, 0.24, 4, 0, 0.8, -0.05, hide, -0.75, 0, 0),
+      cone(0.045, 0.2, 4, 0.12, 0.74, -0.08, hide, -0.8, -0.2, 0),
+      cone(0.045, 0.2, 4, -0.12, 0.74, -0.08, hide, -0.8, 0.2, 0),
+      // Long hunched stalking arms + elongated razor claws
+      box(0.1, 0.46, 0.11, 0.26, 0.56, 0.28, hide, -0.95, 0, -0.18),
+      box(0.1, 0.46, 0.11, -0.26, 0.56, 0.28, hide, -0.95, 0, 0.18),
+      cone(0.032, 0.44, 4, 0.3, 0.46, 0.6, claw, Math.PI * 0.56, 0, 0),
+      cone(0.028, 0.38, 4, 0.22, 0.44, 0.56, claw, Math.PI * 0.58, 0, 0),
+      cone(0.032, 0.44, 4, -0.3, 0.46, 0.6, claw, Math.PI * 0.56, 0, 0),
+      cone(0.028, 0.38, 4, -0.22, 0.44, 0.56, claw, Math.PI * 0.58, 0, 0),
+      // Predatory head jutting low + bright magenta eyes
+      box(0.28, 0.24, 0.3, 0, 0.78, 0.34, dark, 0.32, 0, 0),
+      box(0.075, 0.045, 0.045, 0.075, 0.81, 0.495, magenta, 0, 0, -0.18),
+      box(0.075, 0.045, 0.045, -0.075, 0.81, 0.495, magenta, 0, 0, 0.18),
+      cone(0.045, 0.16, 4, 0.12, 0.94, 0.28, hide, -0.3, 0, -0.25),
+      cone(0.045, 0.16, 4, -0.12, 0.94, 0.28, hide, -0.3, 0, 0.25),
+    ]);
+  }
+
+  // necro: tall hooded dark-emerald bio-priest holding a staff crowned with glowing toxic-green orb
+  const robe = 0x064e3b;
+  const robeLight = 0x065f46;
+  const robeDark = 0x022c22;
+  const toxic = 0xa3e635;
+  const bone = 0xd6d3d1;
   return mergeColoredGeometries([
-    // 4 agile legs
-    box(0.1, 0.38, 0.11, 0.15, 0.19, 0.36, fur, -0.2, 0, 0),
-    box(0.1, 0.38, 0.11, -0.15, 0.19, 0.36, fur, 0.2, 0, 0),
-    box(0.11, 0.4, 0.13, 0.16, 0.2, -0.34, fur, 0.25, 0, 0),
-    box(0.11, 0.4, 0.13, -0.16, 0.2, -0.34, fur, -0.25, 0, 0),
-    // Ribby arched torso
-    box(0.34, 0.3, 0.52, 0, 0.46, 0.16, flesh, 0.06, 0, 0),
-    box(0.28, 0.24, 0.42, 0, 0.41, -0.24, fur, -0.12, 0, 0),
-    // Jagged bone spine crest
-    cone(0.055, 0.18, 4, 0, 0.67, 0.22, bone, -0.3, 0, 0),
-    cone(0.05, 0.16, 4, 0, 0.64, 0.02, bone, -0.35, 0, 0),
-    cone(0.045, 0.14, 4, 0, 0.58, -0.18, bone, -0.4, 0, 0),
-    // Tail stub
-    box(0.06, 0.06, 0.26, 0, 0.46, -0.5, fur, 0.5, 0, 0),
-    // Head + snarling jaw + glowing red eyes
-    box(0.26, 0.24, 0.28, 0, 0.54, 0.5, flesh),
-    box(0.16, 0.12, 0.22, 0, 0.49, 0.68, 0x9f1239), // snout
-    box(0.04, 0.06, 0.04, 0.05, 0.44, 0.74, bone), // fang
-    box(0.04, 0.06, 0.04, -0.05, 0.44, 0.74, bone), // fang
-    box(0.055, 0.045, 0.04, 0.075, 0.58, 0.64, 0xff2222),
-    box(0.055, 0.045, 0.04, -0.075, 0.58, 0.64, 0xff2222),
-    // Pointed torn ears
-    cone(0.05, 0.14, 4, 0.1, 0.71, 0.46, fur),
-    cone(0.05, 0.14, 4, -0.1, 0.71, 0.46, fur),
+    // Sweeping tattered robe skirt (tall silhouette)
+    cyl(0.24, 0.42, 0.98, 7, 0, 0.49, 0, robeDark),
+    box(0.46, 0.54, 0.28, 0, 1.14, 0, robe),
+    // Layered shoulder mantle + bone clasp
+    box(0.62, 0.16, 0.38, 0, 1.38, 0.01, robeLight),
+    box(0.14, 0.1, 0.08, 0, 1.36, 0.2, bone),
+    // Deep occult pointed hood + shadowy face + glowing toxic-green eyes
+    box(0.36, 0.38, 0.36, 0, 1.66, 0.01, robeDark),
+    cone(0.24, 0.36, 5, 0, 1.94, -0.08, robe, -0.45, 0, 0),
+    box(0.065, 0.05, 0.04, 0.08, 1.68, 0.195, toxic),
+    box(0.065, 0.05, 0.04, -0.08, 1.68, 0.195, toxic),
+    // Left summoning hand
+    box(0.12, 0.38, 0.13, 0.31, 1.18, 0.16, robeLight, -0.85, 0, -0.15),
+    box(0.09, 0.09, 0.11, 0.33, 1.24, 0.36, 0x4ade80),
+    // Right arm holding tall gnarled bio-staff
+    box(0.12, 0.38, 0.13, -0.32, 1.2, 0.14, robeLight, -0.6, 0, 0.1),
+    cyl(0.042, 0.055, 2.05, 6, -0.36, 1.05, 0.26, 0x3b2f2f), // staff shaft
+    // Crooked cradle prongs at staff crown
+    box(0.045, 0.26, 0.045, -0.46, 2.12, 0.26, bone, 0, 0, 0.32),
+    box(0.045, 0.26, 0.045, -0.26, 2.12, 0.26, bone, 0, 0, -0.32),
+    box(0.045, 0.24, 0.045, -0.36, 2.1, 0.36, bone, 0.3, 0, 0),
+    // Glowing toxic-green staff orb
+    ico(0.17, 1, -0.36, 2.24, 0.26, toxic),
   ]);
 }
 
@@ -1485,8 +1798,14 @@ export class Models3D {
     spitter: 0,
     bloater: 0,
     hound: 0,
+    stalker: 0,
+    necro: 0,
   };
   private readonly zombieMat: THREE.MeshStandardMaterial;
+  private readonly comboGroup = new THREE.Group();
+  private readonly comboOuterMat: THREE.MeshBasicMaterial;
+  private readonly comboInnerMat: THREE.MeshBasicMaterial;
+  private readonly comboInnerRing: THREE.Mesh;
 
   private readonly butcherPool: BossRig[] = [];
   private readonly patientZeroPool: BossRig[] = [];
@@ -1520,19 +1839,56 @@ export class Models3D {
     this.scene = scene;
     this.scene.add(this.root);
 
-    // 1. 4 articulated survivor rigs
+    // 1. 6 articulated survivor rigs
     this.survivors = {
       elena: buildSurvivorRig('elena'),
       marcus: buildSurvivorRig('marcus'),
       lin: buildSurvivorRig('lin'),
       rico: buildSurvivorRig('rico'),
+      viktor: buildSurvivorRig('viktor'),
+      kira: buildSurvivorRig('kira'),
     };
     for (const id of Object.keys(this.survivors) as CharacterId[]) {
       this.survivors[id].root.visible = false;
       this.root.add(this.survivors[id].root);
     }
 
-    // 2. 6 instanced zombie archetypes (ONE InstancedMesh each, cap 160)
+    // Combo / Frenzy glowing ground aura ring under survivor (tier >= 2)
+    this.comboOuterMat = new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const comboOuterRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.86, 1.08, 32),
+      this.comboOuterMat
+    );
+    comboOuterRing.rotation.x = -Math.PI / 2;
+    this.comboGroup.add(comboOuterRing);
+
+    this.comboInnerMat = new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: 0.45,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.comboInnerRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.62, 0.72, 6),
+      this.comboInnerMat
+    );
+    this.comboInnerRing.rotation.x = -Math.PI / 2;
+    this.comboInnerRing.position.y = 0.01;
+    this.comboGroup.add(this.comboInnerRing);
+    this.comboGroup.position.y = 0.05;
+    this.comboGroup.visible = false;
+    this.root.add(this.comboGroup);
+
+    // 2. 8 instanced zombie archetypes (ONE InstancedMesh each, cap 160)
     this.zombieMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.78,
@@ -1792,7 +2148,11 @@ export class Models3D {
       rig.rightArm.rotation.z = -0.08;
 
       if (rig.spinPart) {
-        rig.spinPart.rotation.x = elapsedSec * 16;
+        if (id === 'kira') {
+          rig.spinPart.rotation.z = elapsedSec * 10;
+        } else {
+          rig.spinPart.rotation.x = elapsedSec * 16;
+        }
       }
 
       // Hit flash white emissive tint
@@ -1807,7 +2167,34 @@ export class Models3D {
         rig.bodyMat.emissiveIntensity = 0;
         rig.accentMat.emissive.setHex(rig.baseAccentEmissive);
         rig.accentMat.emissiveIntensity =
-          rig.baseAccentIntensity + Math.sin(elapsedSec * 4) * 0.18;
+          rig.baseAccentIntensity + Math.sin(elapsedSec * (id === 'kira' ? 14 : 4)) * (id === 'kira' ? 0.55 : 0.18);
+      }
+
+      // Glowing combo / frenzy aura ring under survivor when comboTier >= 2
+      if (p.comboTier >= 2) {
+        this.comboGroup.visible = true;
+        this.comboGroup.position.set(wx, 0.055, wz);
+        if (p.comboTier === 2) {
+          const pulse = 1 + Math.sin(elapsedSec * 5.2) * 0.08;
+          this.comboGroup.scale.setScalar(pulse);
+          this.comboOuterMat.color.setHex(0xf59e0b);
+          this.comboOuterMat.opacity = 0.45 + Math.sin(elapsedSec * 5.2) * 0.14;
+          this.comboInnerMat.color.setHex(0xfbbf24);
+          this.comboInnerMat.opacity = 0.32 + Math.sin(elapsedSec * 4.5) * 0.12;
+          this.comboInnerRing.rotation.z = elapsedSec * 1.4;
+        } else {
+          // Tier 3: pulsing golden-crimson frenzy aura
+          const pulse = 1.12 + Math.sin(elapsedSec * 9.5) * 0.14;
+          const colorMix = 0.5 + 0.5 * Math.sin(elapsedSec * 7.5);
+          this.comboGroup.scale.setScalar(pulse);
+          this.comboOuterMat.color.setHex(0xef4444).lerp(this.tmpColor.setHex(0xfacc15), colorMix);
+          this.comboOuterMat.opacity = 0.62 + Math.sin(elapsedSec * 9.5) * 0.2;
+          this.comboInnerMat.color.setHex(0xfde047).lerp(this.tmpColor.setHex(0xdc2626), colorMix);
+          this.comboInnerMat.opacity = 0.5 + Math.cos(elapsedSec * 8.5) * 0.18;
+          this.comboInnerRing.rotation.z = elapsedSec * 3.4;
+        }
+      } else {
+        this.comboGroup.visible = false;
       }
     }
   }
@@ -1909,6 +2296,14 @@ export class Models3D {
         bob = absStride * 0.12;
         roll = stride * 0.06;
         pitch = Math.cos(phase) * 0.16;
+      } else if (type === 'stalker') {
+        bob = absStride * 0.1;
+        roll = stride * 0.14;
+        pitch = 0.3 + Math.sin(phase * 2) * 0.06;
+      } else if (type === 'necro') {
+        bob = 0.09 + Math.sin(elapsedSec * 3.2 + e.uid) * 0.055;
+        roll = Math.sin(elapsedSec * 2.1 + e.uid) * 0.07;
+        pitch = 0.04 + Math.cos(elapsedSec * 2.4 + e.uid) * 0.04;
       }
 
       if (frozen) {

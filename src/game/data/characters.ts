@@ -66,6 +66,39 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     },
     rerolls: 3,
   },
+  viktor: {
+    id: 'viktor',
+    name: 'Cpt. Viktor "Tanque" Koval',
+    role: 'Blindado Pesado',
+    description: '+40 HP Máx, +2 Armadura y +15% Daño. Fortaleza con escopeta.',
+    startingWeapon: 'shotgun',
+    unlockCost: 350,
+    unlockHint: 'O captura 2 Balizas de Suministros',
+    accentColor: '#3b82f6',
+    stats: {
+      maxHp: 155,
+      armor: 2,
+      might: 0.15,
+    },
+    rerolls: 2,
+  },
+  kira: {
+    id: 'kira',
+    name: 'Kira "Volt" Sato',
+    role: 'Asesina Cibernética',
+    description: '+18% Velocidad, -12% Enfriamiento y +15% Suerte.',
+    startingWeapon: 'tesla',
+    unlockCost: 500,
+    unlockHint: 'O alcanza una racha de 100 bajas',
+    accentColor: '#a855f7',
+    stats: {
+      maxHp: 100,
+      moveSpeed: 0.18,
+      cooldown: -0.12,
+      luck: 0.15,
+    },
+    rerolls: 3,
+  },
 };
 
 export function getCharacterById(id: CharacterId): CharacterDef {

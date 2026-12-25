@@ -2,7 +2,7 @@
 // Coordinates Environment3D, Models3D, Vfx3D, and the projected 2D Overlay2D canvas.
 
 import * as THREE from 'three';
-import type { RenderState } from '../game/types';
+import type { GraphicsQuality, RenderState } from '../game/types';
 import type { SpriteAtlas } from '../graphics/spriteAtlas';
 import {
   CAMERA_MODES,
@@ -43,6 +43,7 @@ export class Renderer3D {
   private height = 720;
   private readonly isMobile: boolean;
   private cutsceneMode = false;
+  private quality: GraphicsQuality = 'high';
 
   constructor(canvas: HTMLCanvasElement, overlayCanvas: HTMLCanvasElement, atlas: SpriteAtlas) {
     this.canvas = canvas;
@@ -82,7 +83,8 @@ export class Renderer3D {
     this.width = w;
     this.height = h;
 
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.5 : 2));
+    const maxPr = this.quality === 'low' ? 1.0 : this.quality === 'medium' ? 1.25 : this.isMobile ? 1.5 : 2;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPr));
     this.renderer.setSize(w, h, false);
 
     this.camera.aspect = w / h;
@@ -105,6 +107,16 @@ export class Renderer3D {
 
   public setCutsceneMode(active: boolean): void {
     this.cutsceneMode = active;
+  }
+
+  public setGraphicsQuality(quality: GraphicsQuality): void {
+    this.quality = quality;
+    const maxPr = quality === 'low' ? 1.0 : quality === 'medium' ? 1.25 : this.isMobile ? 1.5 : 2;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPr));
+    this.renderer.shadowMap.enabled = quality !== 'low';
+    this.renderer.shadowMap.needsUpdate = true;
+    this.environment.setGraphicsQuality(quality);
+    this.resize();
   }
 
   public cycleCameraMode(): CameraMode {

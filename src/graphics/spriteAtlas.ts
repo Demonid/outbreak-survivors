@@ -491,6 +491,52 @@ function makePatientZeroFrames(): [HTMLCanvasElement, HTMLCanvasElement] {
   return [build(0), build(1)];
 }
 
+function makeStalkerFrames(): [HTMLCanvasElement, HTMLCanvasElement] {
+  const build = (step: 0 | 1): HTMLCanvasElement => {
+    const [c, ctx] = makeCanvas(16, 16);
+    const lean = step;
+    // Agile dark-violet hunched head + blazing magenta eyes
+    rect(ctx, 4, 2 + lean, 8, 5, '#4c1d95');
+    rect(ctx, 5, 1 + lean, 6, 2, '#6d28d9');
+    rect(ctx, 5, 4 + lean, 2, 1, '#f0abfc');
+    rect(ctx, 9, 4 + lean, 2, 1, '#f0abfc');
+    // Sleek dark hunched body
+    rect(ctx, 4, 7 + lean, 8, 5, '#2e1065');
+    rect(ctx, 6, 8 + lean, 4, 3, '#581c87');
+    // Long razor claws
+    rect(ctx, 1, 6 + lean + step, 3, 2, '#7e22ce');
+    rect(ctx, 0, 8 + lean + step, 2, 3, '#e879f9');
+    rect(ctx, 12, 6 + lean - step, 3, 2, '#7e22ce');
+    rect(ctx, 14, 8 + lean - step, 2, 3, '#e879f9');
+    // Fast legs
+    rect(ctx, 5, 12, 2, step ? 3 : 4, '#1e1b4b');
+    rect(ctx, 9, 12, 2, step ? 4 : 3, '#1e1b4b');
+    return c;
+  };
+  return [build(0), build(1)];
+}
+
+function makeNecroFrames(): [HTMLCanvasElement, HTMLCanvasElement] {
+  const build = (step: 0 | 1): HTMLCanvasElement => {
+    const [c, ctx] = makeCanvas(18, 20);
+    const bob = step;
+    // Hooded dark-emerald bio-priest robe
+    rect(ctx, 4, 2 + bob, 8, 7, '#064e3b');
+    rect(ctx, 5, 1 + bob, 6, 2, '#047857');
+    rect(ctx, 6, 5 + bob, 2, 1, '#6ee7b7'); // glowing eyes
+    rect(ctx, 9, 5 + bob, 2, 1, '#6ee7b7');
+    rect(ctx, 3, 8 + bob, 10, 10, '#022c22');
+    rect(ctx, 5, 9 + bob, 6, 9, '#065f46');
+    rect(ctx, 7, 10 + bob, 2, 7, '#10b981');
+    // Bio-staff with glowing toxic orb
+    rect(ctx, 14, 3 + (step ? 0 : 1), 2, 16, '#334155');
+    rect(ctx, 13, 1 + (step ? 0 : 1), 4, 4, '#10b981');
+    rect(ctx, 14, 2 + (step ? 0 : 1), 2, 2, '#d1fae5');
+    return c;
+  };
+  return [build(0), build(1)];
+}
+
 // --- Pickups (14x14 base -> 16x16 outlined) ---
 
 function makePickup(type: PickupType): HTMLCanvasElement {
@@ -1090,6 +1136,20 @@ export class SpriteAtlas {
         torso: '#ea580c', torsoSh: '#c2410c', accent: '#1d4ed8',
         arms: '#2563eb', legs: '#1e40af', boots: '#1f2937', backpack: '#f59e0b',
       })),
+      viktor: buildAnim(...makeSurvivorFrames({
+        hair: '#334155', hairHi: '#64748b',
+        skin: '#e0b89c', skinSh: '#be9174', eye: '#0f172a',
+        helmet: '#1e3a8a', helmetHi: '#3b82f6',
+        torso: '#1e293b', torsoSh: '#0f172a', accent: '#3b82f6',
+        arms: '#334155', legs: '#1e293b', boots: '#0f172a', backpack: '#475569',
+      })),
+      kira: buildAnim(...makeSurvivorFrames({
+        hair: '#312e81', hairHi: '#a855f7',
+        skin: '#f5d0b5', skinSh: '#d8ad8e', eye: '#0f172a',
+        visor: '#22d3ee',
+        torso: '#1e1b4b', torsoSh: '#0f172a', accent: '#a855f7',
+        arms: '#4c1d95', legs: '#1e1b4b', boots: '#09090b', backpack: '#22d3ee',
+      })),
     };
 
     this.enemies = {
@@ -1099,6 +1159,8 @@ export class SpriteAtlas {
       spitter: buildAnim(...makeSpitterFrames()),
       bloater: buildAnim(...makeBloaterFrames()),
       hound: buildAnim(...makeHoundFrames()),
+      stalker: buildAnim(...makeStalkerFrames()),
+      necro: buildAnim(...makeNecroFrames()),
       butcher_boss: buildAnim(...makeButcherBossFrames(), '#09090b'),
       patient_zero: buildAnim(...makePatientZeroFrames(), '#09090b'),
     };
@@ -1141,7 +1203,7 @@ export class SpriteAtlas {
       this.passiveIconUrls[id] = toIconUrl(makePassiveIcon(id), 48);
     }
 
-    const charIds: CharacterId[] = ['elena', 'marcus', 'lin', 'rico'];
+    const charIds: CharacterId[] = ['elena', 'marcus', 'lin', 'rico', 'viktor', 'kira'];
     this.characterPortraitUrls = {} as Record<CharacterId, string>;
     for (const id of charIds) {
       this.characterPortraitUrls[id] = toIconUrl(this.players[id].frames[0], 64);

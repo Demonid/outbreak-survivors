@@ -94,9 +94,13 @@ export class Renderer {
     // 2. Floor decals (blood & scorch marks)
     this.drawDecals(ctx, state.decals, camLeft, camTop, w, h);
 
-    // 3. Ground-level weapon VFX (bio aura pulses, fire zones, warning rings)
+    // 3. Ground-level weapon VFX (bio aura pulses, fire zones, warning rings, telegraphs, beacon)
     this.drawGroundProjectiles(ctx, state.projectiles, state.elapsedSec, camLeft, camTop, w, h);
     this.drawEnemyGroundMarkers(ctx, state.enemies, state.elapsedSec, camLeft, camTop, w, h);
+    this.drawTelegraphs(ctx, state.telegraphs);
+    if (state.supplyBeacon && state.supplyBeacon.active && !state.supplyBeacon.completed) {
+      this.drawSupplyBeacon(ctx, state.supplyBeacon, state.elapsedSec);
+    }
 
     // 4. Y-sorted entities (pickups, barrels, enemies, player)
     const drawables: DrawableItem[] = [];
@@ -153,7 +157,7 @@ export class Renderer {
     this.drawParticles(ctx, state.particles, camLeft, camTop, w, h);
 
     // 7. Corridor concrete wall caps drawn over edge bleed
-    if (state.stageId !== 'highway') {
+    if (state.stageId === 'hospital' || state.stageId === 'subway' || state.stageId === 'biolab') {
       this.drawHospitalWallCaps(ctx, camLeft, w, state.stageId);
     }
 
@@ -194,9 +198,121 @@ export class Renderer {
       this.drawCorridorBackground(ctx, camLeft, camTop, w, h, 295, '#19222b', '#141c24', 'rgba(56, 189, 248, 0.2)', '#070c12', 'subway');
     } else if (stageId === 'biolab') {
       this.drawCorridorBackground(ctx, camLeft, camTop, w, h, 420, '#182420', '#131d19', 'rgba(132, 204, 22, 0.24)', '#060d0a', 'biolab');
+    } else if (stageId === 'rooftop') {
+      this.drawRooftopBackground(ctx, camLeft, camTop, w, h);
     } else {
       this.drawHospitalBackground(ctx, camLeft, camTop, w, h, elapsedSec);
     }
+  }
+
+  private drawRooftopBackground(
+    ctx: CanvasRenderingContext2D,
+    camLeft: number,
+    camTop: number,
+    w: number,
+    h: number
+  ): void {
+    // Deep night skyline void
+    ctx.fillStyle = '#090c16';
+    ctx.fillRect(0, 0, w, h);
+
+    // Concrete helipad slab [-520..520, -400..400]
+    const x0 = -520 - camLeft;
+    const y0 = -400 - camTop;
+    ctx.fillStyle = '#252a34';
+    ctx.fillRect(x0, y0, 1040, 800);
+
+    // Perimeter parapet + yellow hazard border
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(x0 + 6, y0 + 6, 1028, 788);
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(x0 - 5, y0 - 5, 1050, 810);
+
+    // Painted yellow helipad circle & giant 'H'
+    const cx = -camLeft;
+    const cy = -camTop;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.72)';
+    ctx.lineWidth = 14;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 180, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.65)';
+    ctx.fillRect(cx - 72, cy - 88, 28, 176);
+    ctx.fillRect(cx + 44, cy - 88, 28, 176);
+    ctx.fillRect(cx - 56, cy - 16, 112, 32);
+    ctx.restore();
+  }
+
+  private drawTelegraphs(ctx: CanvasRenderingContext2D, telegraphs: RenderState['telegraphs']): void {
+    for (let i = 0; i < telegraphs.length; i++) {
+      const t = telegraphs[i];
+      const prog = 1 - Math.max(0, t.life / Math.max(0.01, t.maxLife));
+      ctx.save();
+      if (t.kind === 'line' && t.angle !== undefined && t.length !== undefined) {
+        ctx.translate(t.x, t.y);
+        ctx.rotate(t.angle);
+        ctx.globalAlpha = 0.22 + prog * 0.25;
+        ctx.fillStyle = t.color;
+        ctx.fillRect(0, -t.radius, t.length, t.radius * 2);
+        ctx.strokeStyle = t.color;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(0, -t.radius, t.length, t.radius * 2);
+      } else {
+        ctx.globalAlpha = 0.16 + prog * 0.22;
+        ctx.fillStyle = t.color;
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, t.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 0.65;
+        ctx.strokeStyle = t.color;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, t.radius * Math.max(0.15, prog), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawSupplyBeacon(
+    ctx: CanvasRenderingContext2D,
+    beacon: NonNullable<RenderState['supplyBeacon']>,
+    elapsedSec: number
+  ): void {
+    const pct = Math.max(0, Math.min(1, beacon.progress / Math.max(0.01, beacon.duration)));
+    ctx.save();
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.12)';
+    ctx.beginPath();
+    ctx.arc(beacon.x, beacon.y, beacon.radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([10, 8]);
+    ctx.lineDashOffset = -elapsedSec * 40;
+    ctx.beginPath();
+    ctx.arc(beacon.x, beacon.y, beacon.radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Filling progress arc
+    if (pct > 0) {
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(beacon.x, beacon.y, beacon.radius - 4, -Math.PI / 2, -Math.PI / 2 + pct * Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Center beacon pillar dot
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.arc(beacon.x, beacon.y, 12 + Math.sin(elapsedSec * 6) * 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   private drawCorridorBackground(

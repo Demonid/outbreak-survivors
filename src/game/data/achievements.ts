@@ -134,6 +134,36 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     scrapBonus: 300,
     icon: '🏆',
   },
+  {
+    id: 'beacon_runner',
+    title: 'Corredor de Balizas',
+    description: 'Captura 2 Balizas de Suministros.',
+    target: 2,
+    statKey: 'beaconsCaptured',
+    reward: { kind: 'character', id: 'viktor', label: 'Héroe: Cpt. Viktor' },
+    scrapBonus: 180,
+    icon: '📡',
+  },
+  {
+    id: 'combo_master',
+    title: 'Maestro del Frenesí',
+    description: 'Alcanza una racha de 100 bajas consecutivas.',
+    target: 100,
+    statKey: 'maxCombo',
+    reward: { kind: 'character', id: 'kira', label: 'Héroe: Kira "Volt"' },
+    scrapBonus: 220,
+    icon: '⚡',
+  },
+  {
+    id: 'rooftop_escape',
+    title: 'Escape de la Azotea',
+    description: 'Sobrevive 10:00 en cualquier mapa.',
+    target: 600,
+    statKey: 'maxSurvivalSec',
+    reward: { kind: 'stage', id: 'rooftop', label: 'Mapa: Helipuerto en Llamas' },
+    scrapBonus: 250,
+    icon: '🚁',
+  },
 ];
 
 export const ACHIEVEMENT_BY_ID: Record<AchievementId, AchievementDef> = ACHIEVEMENTS.reduce(
@@ -177,6 +207,12 @@ export function evaluateAchievements(save: SaveData): {
         scrapBonus: def.scrapBonus,
       });
       bonusScrap += def.scrapBonus;
+      if (def.reward.kind === 'character' && def.reward.id) {
+        const charId = def.reward.id as CharacterId;
+        if (!save.unlockedCharacters.includes(charId) && !freeCharacters.includes(charId)) {
+          freeCharacters.push(charId);
+        }
+      }
     }
   }
 
