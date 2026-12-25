@@ -1,0 +1,276 @@
+import type {
+  CharacterId,
+  ChestReward,
+  GamePhase,
+  HudState,
+  LevelUpOption,
+  PassiveInstance,
+  PlayerStats,
+  RunSummary,
+  SaveData,
+  StageId,
+  UpgradeId,
+  WeaponInstance,
+} from '../game/types';
+import { HudView } from './hud';
+import type { IconProvider } from './icons';
+import { MenusView, type MenuScreen } from './menus';
+import { ModalsView } from './modals';
+
+export type { IconProvider } from './icons';
+
+export interface UIManagerCallbacks {
+  onStartRun: (characterId: CharacterId, stageId: StageId) => void;
+  onUnlockCharacter: (characterId: CharacterId) => void;
+  onBuyUpgrade: (upgradeId: UpgradeId) => void;
+  onRefundAll: () => void;
+  onSelectLevelUp: (index: number) => void;
+  onRerollLevelUp: () => void;
+  onFinishChest: () => void;
+  onPause: () => void;
+  onResume: () => void;
+  onRestart: () => void;
+  onExitToMenu: () => void;
+  onToggleMute: () => void;
+  onUiClick?: () => void;
+  onChestTick?: () => void;
+  onChestReveal?: (hasEvolution: boolean) => void;
+}
+
+const HUD_THROTTLE_MS = 80;
+
+export class UIManager {
+  private readonly root: HTMLElement;
+  private readonly callbacks: UIManagerCallbacks;
+  private readonly hud: HudView;
+  private readonly menus: MenusView;
+  private readonly modals: ModalsView;
+
+  private phase: GamePhase = 'menu';
+  private lastHudPushTime = 0;
+  private pendingHudState: HudState | null = null;
+  private lastHudKey = '';
+  private keydownHandler: (e: KeyboardEvent) => void;
+
+  constructor(
+    root: HTMLElement,
+    icons: IconProvider,
+    callbacks: UIManagerCallbacks
+  ) {
+    this.root = root;
+    this.callbacks = callbacks;
+
+    const click = () => this.callbacks.onUiClick?.();
+
+    this.hud = new HudView(icons, {
+      onToggleMute: () => {
+        click();
+        this.callbacks.onToggleMute();
+      },
+      onTogglePause: () => {
+        click();
+        if (this.phase === 'playing') {
+          this.callbacks.onPause();
+        } else if (this.phase === 'paused') {
+          this.callbacks.onResume();
+        }
+      },
+    });
+
+    this.menus = new MenusView(icons, {
+      onStartRun: (charId, stageId) => this.callbacks.onStartRun(charId, stageId),
+      onUnlockCharacter: (charId) => this.callbacks.onUnlockCharacter(charId),
+      onBuyUpgrade: (upId) => this.callbacks.onBuyUpgrade(upId),
+      onRefundAll: () => this.callbacks.onRefundAll(),
+      onToggleMute: () => {
+        click();
+        this.callbacks.onToggleMute();
+      },
+      onUiClick: click,
+    });
+
+    this.modals = new ModalsView(icons, {
+      onSelectLevelUp: (idx) => this.callbacks.onSelectLevelUp(idx),
+      onRerollLevelUp: () => this.callbacks.onRerollLevelUp(),
+      onFinishChest: () => this.callbacks.onFinishChest(),
+      onResume: () => this.callbacks.onResume(),
+      onRestart: () => this.callbacks.onRestart(),
+      onExitToMenu: () => this.callbacks.onExitToMenu(),
+      onOpenArmoryFromSummary: () => {
+        this.callbacks.onExitToMenu();
+        this.openMenuScreen('armory');
+      },
+      onUiClick: click,
+      onChestTick: () => this.callbacks.onChestTick?.(),
+      onChestReveal: (hasEvo) => this.callbacks.onChestReveal?.(hasEvo),
+    });
+
+    this.root.innerHTML = '';
+    this.root.append(this.hud.element, this.menus.element, this.modals.element);
+
+    this.keydownHandler = (e: KeyboardEvent) => this.handleKeyDown(e);
+    window.addEventListener('keydown', this.keydownHandler);
+  }
+
+  public setSaveData(save: SaveData): void {
+    this.menus.setSaveData(save);
+  }
+
+  public setPhase(phase: GamePhase): void {
+    this.phase = phase;
+
+    if (phase === 'menu') {
+      this.hud.hide();
+      this.hud.clearWaveAlert();
+      this.modals.hide();
+      this.menus.show();
+      this.lastHudKey = '';
+      return;
+    }
+
+    this.menus.hide();
+    this.hud.show();
+
+    if (phase === 'playing') {
+      this.modals.hide();
+      if (this.pendingHudState) {
+        this.hud.update(this.pendingHudState);
+        this.pendingHudState = null;
+      }
+    }
+  }
+
+  public openMenuScreen(screen: MenuScreen): void {
+    this.phase = 'menu';
+    this.hud.hide();
+    this.modals.hide();
+    this.menus.show(screen);
+  }
+
+  public updateHud(state: HudState): void {
+    this.pendingHudState = state;
+    const now = performance.now();
+
+    // Flush immediately on important changes so HUD feels crisp
+    const fastKey = `${state.level}:${state.kills}:${state.muted ? 1 : 0}:${state.activeBoss?.name ?? ''}:${state.weapons.length}:${state.passives.length}`;
+    const urgent = fastKey !== this.lastHudKey;
+
+    if (urgent || now - this.lastHudPushTime >= HUD_THROTTLE_MS) {
+      this.lastHudKey = fastKey;
+      this.lastHudPushTime = now;
+      this.hud.update(state);
+    }
+  }
+
+  public showWaveAlert(text: string): void {
+    this.hud.showWaveAlert(text);
+  }
+
+  public showLevelUp(options: LevelUpOption[], rerollsLeft: number): void {
+    this.phase = 'levelup';
+    this.menus.hide();
+    this.hud.show();
+    this.modals.showLevelUp(options, rerollsLeft);
+  }
+
+  public showChest(rewards: ChestReward[]): void {
+    this.phase = 'chest';
+    this.menus.hide();
+    this.hud.show();
+    this.modals.showChest(rewards);
+  }
+
+  public showPause(
+    stats: PlayerStats,
+    weapons: WeaponInstance[],
+    passives: PassiveInstance[]
+  ): void {
+    this.phase = 'paused';
+    this.menus.hide();
+    this.hud.show();
+    this.modals.showPause(stats, weapons, passives);
+  }
+
+  public showGameOver(summary: RunSummary): void {
+    this.phase = summary.victory ? 'victory' : 'gameover';
+    this.menus.hide();
+    this.hud.show();
+    this.modals.showSummary(summary);
+  }
+
+  public getSelectedCharacter(): CharacterId {
+    return this.menus.getSelectedCharacter();
+  }
+
+  public getSelectedStage(): StageId {
+    return this.menus.getSelectedStage();
+  }
+
+  private handleKeyDown(e: KeyboardEvent): void {
+    if (e.repeat) return;
+
+    const activeTag = (document.activeElement as HTMLElement | null)?.tagName;
+    if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+
+    // Level-up quick select: 1-4
+    if (this.phase === 'levelup' && this.modals.getActiveModal() === 'levelup') {
+      const idx =
+        e.key === '1'
+          ? 0
+          : e.key === '2'
+            ? 1
+            : e.key === '3'
+              ? 2
+              : e.key === '4'
+                ? 3
+                : -1;
+      if (idx >= 0 && idx < this.modals.getLevelUpCount()) {
+        e.preventDefault();
+        this.callbacks.onUiClick?.();
+        this.callbacks.onSelectLevelUp(idx);
+      }
+      return;
+    }
+
+    // Supply chest: Space / Enter skips roulette or closes when done
+    if (this.phase === 'chest' && this.modals.getActiveModal() === 'chest') {
+      if (e.code === 'Space' || e.code === 'Enter') {
+        e.preventDefault();
+        if (this.modals.isChestSpinning()) {
+          this.modals.skipChestAnimation();
+        } else {
+          this.callbacks.onUiClick?.();
+          this.callbacks.onFinishChest();
+        }
+      }
+      return;
+    }
+
+    // Pause / Resume: Escape / P
+    if (e.code === 'Escape' || e.code === 'KeyP') {
+      if (this.phase === 'playing') {
+        e.preventDefault();
+        this.callbacks.onUiClick?.();
+        this.callbacks.onPause();
+        return;
+      }
+      if (this.phase === 'paused') {
+        e.preventDefault();
+        this.callbacks.onUiClick?.();
+        this.callbacks.onResume();
+        return;
+      }
+      if (this.phase === 'menu' && e.code === 'Escape') {
+        if (this.menus.handleBack()) {
+          e.preventDefault();
+        }
+      }
+    }
+  }
+
+  public dispose(): void {
+    window.removeEventListener('keydown', this.keydownHandler);
+    this.hud.dispose();
+    this.modals.dispose();
+  }
+}

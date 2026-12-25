@@ -1,0 +1,426 @@
+import { getPassiveById, getWeaponById } from '../game/data';
+import type { HudState, PassiveInstance, WeaponInstance } from '../game/types';
+import { createPixelImg, formatInt, formatTime, type IconProvider } from './icons';
+
+export interface HudCallbacks {
+  onToggleMute: () => void;
+  onTogglePause: () => void;
+}
+
+const MAX_SLOTS = 6;
+
+interface SlotRefs {
+  root: HTMLDivElement;
+  img: HTMLImageElement;
+  lvl: HTMLSpanElement;
+  lastKey: string;
+}
+
+export class HudView {
+  public readonly element: HTMLDivElement;
+  private readonly icons: IconProvider;
+  private readonly callbacks: HudCallbacks;
+
+  private xpFill!: HTMLDivElement;
+  private xpLvl!: HTMLSpanElement;
+  private xpNums!: HTMLSpanElement;
+
+  private weaponSlots: SlotRefs[] = [];
+  private passiveSlots: SlotRefs[] = [];
+
+  private clockEl!: HTMLDivElement;
+  private clockCur!: HTMLSpanElement;
+  private clockTarget!: HTMLSpanElement;
+
+  private killsVal!: HTMLSpanElement;
+  private scrapVal!: HTMLSpanElement;
+  private muteBtn!: HTMLButtonElement;
+  private pauseBtn!: HTMLButtonElement;
+
+  private bossWrap!: HTMLDivElement;
+  private bossName!: HTMLSpanElement;
+  private bossHpText!: HTMLSpanElement;
+  private bossFill!: HTMLDivElement;
+
+  private toastEl!: HTMLDivElement;
+  private toastTimeout: number | null = null;
+  private lastWaveAlert = '';
+
+  private hpWrap!: HTMLDivElement;
+  private hpText!: HTMLSpanElement;
+  private hpFill!: HTMLDivElement;
+
+  private lastTargetSec = -1;
+  private lastMuted: boolean | null = null;
+  private lastKills = -1;
+  private lastScrap = -1;
+  private lastLevel = -1;
+  private lastSec = -1;
+  private lastHpKey = '';
+  private lastXpKey = '';
+  private lastBossKey = '';
+
+  constructor(icons: IconProvider, callbacks: HudCallbacks) {
+    this.icons = icons;
+    this.callbacks = callbacks;
+    this.element = document.createElement('div');
+    this.element.className = 'hud hidden';
+    this.buildDom();
+  }
+
+  private buildDom(): void {
+    // Full-width top XP bar
+    const xpWrap = document.createElement('div');
+    xpWrap.className = 'hud-xp-wrap';
+    this.xpFill = document.createElement('div');
+    this.xpFill.className = 'hud-xp-fill';
+    const xpLabel = document.createElement('div');
+    xpLabel.className = 'hud-xp-label';
+    this.xpLvl = document.createElement('span');
+    this.xpLvl.className = 'hud-xp-lvl';
+    this.xpLvl.textContent = 'NV 1';
+    this.xpNums = document.createElement('span');
+    this.xpNums.className = 'hud-xp-nums';
+    this.xpNums.textContent = '0 / 5 XP';
+    xpLabel.append(this.xpLvl, this.xpNums);
+    xpWrap.append(this.xpFill, xpLabel);
+
+    // Top row: loadout | clock | kills/scrap/buttons
+    const topRow = document.createElement('div');
+    topRow.className = 'hud-top-row';
+
+    // Loadout (6 weapon + 6 passive)
+    const loadout = document.createElement('div');
+    loadout.className = 'hud-loadout';
+
+    const weaponRow = document.createElement('div');
+    weaponRow.className = 'hud-slots-row';
+    for (let i = 0; i < MAX_SLOTS; i++) {
+      const slot = this.createSlot(false);
+      this.weaponSlots.push(slot);
+      weaponRow.appendChild(slot.root);
+    }
+
+    const passiveRow = document.createElement('div');
+    passiveRow.className = 'hud-slots-row';
+    for (let i = 0; i < MAX_SLOTS; i++) {
+      const slot = this.createSlot(true);
+      this.passiveSlots.push(slot);
+      passiveRow.appendChild(slot.root);
+    }
+
+    loadout.append(weaponRow, passiveRow);
+
+    // Center clock
+    const clockWrap = document.createElement('div');
+    clockWrap.className = 'hud-clock-wrap';
+    this.clockEl = document.createElement('div');
+    this.clockEl.className = 'hud-clock';
+    this.clockCur = document.createElement('span');
+    this.clockCur.textContent = '00:00';
+    this.clockTarget = document.createElement('span');
+    this.clockTarget.className = 'hud-clock-target';
+    this.clockTarget.textContent = '/ 15:00';
+    this.clockEl.append(this.clockCur, this.clockTarget);
+    clockWrap.appendChild(this.clockEl);
+
+    // Top-right pills + controls
+    const topRight = document.createElement('div');
+    topRight.className = 'hud-topright';
+
+    const killsPill = document.createElement('div');
+    killsPill.className = 'hud-stat-pill hud-stat-pill--kills';
+    killsPill.title = 'Zombis eliminados';
+    const killsIcon = document.createElement('span');
+    killsIcon.className = 'hud-stat-icon';
+    killsIcon.textContent = '☠';
+    this.killsVal = document.createElement('span');
+    this.killsVal.className = 'hud-stat-val';
+    this.killsVal.textContent = '0';
+    killsPill.append(killsIcon, this.killsVal);
+
+    const scrapPill = document.createElement('div');
+    scrapPill.className = 'hud-stat-pill hud-stat-pill--scrap';
+    scrapPill.title = 'Chatarra recolectada';
+    const scrapIcon = createPixelImg(this.icons.getPickupIconUrl('scrap'), 'Chatarra');
+    scrapIcon.style.width = '16px';
+    scrapIcon.style.height = '16px';
+    this.scrapVal = document.createElement('span');
+    this.scrapVal.className = 'hud-stat-val';
+    this.scrapVal.textContent = '0';
+    scrapPill.append(scrapIcon, this.scrapVal);
+
+    this.muteBtn = document.createElement('button');
+    this.muteBtn.type = 'button';
+    this.muteBtn.className = 'btn-icon';
+    this.muteBtn.title = 'Silenciar / Activar audio';
+    this.muteBtn.setAttribute('aria-label', 'Silenciar audio');
+    this.muteBtn.textContent = '🔊';
+    this.muteBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.callbacks.onToggleMute();
+    });
+
+    this.pauseBtn = document.createElement('button');
+    this.pauseBtn.type = 'button';
+    this.pauseBtn.className = 'btn-icon';
+    this.pauseBtn.title = 'Pausa (ESC / P)';
+    this.pauseBtn.setAttribute('aria-label', 'Pausar partida');
+    this.pauseBtn.textContent = '❚❚';
+    this.pauseBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.callbacks.onTogglePause();
+    });
+
+    topRight.append(killsPill, scrapPill, this.muteBtn, this.pauseBtn);
+    topRow.append(loadout, clockWrap, topRight);
+
+    // Center-top Boss HP Bar
+    this.bossWrap = document.createElement('div');
+    this.bossWrap.className = 'hud-boss hidden';
+    const bossHeader = document.createElement('div');
+    bossHeader.className = 'hud-boss-header';
+    this.bossName = document.createElement('span');
+    this.bossName.className = 'hud-boss-name';
+    this.bossHpText = document.createElement('span');
+    this.bossHpText.className = 'hud-boss-hp-text';
+    bossHeader.append(this.bossName, this.bossHpText);
+    const bossTrack = document.createElement('div');
+    bossTrack.className = 'hud-boss-track';
+    this.bossFill = document.createElement('div');
+    this.bossFill.className = 'hud-boss-fill';
+    bossTrack.appendChild(this.bossFill);
+    this.bossWrap.append(bossHeader, bossTrack);
+
+    // Wave / event alert toast
+    this.toastEl = document.createElement('div');
+    this.toastEl.className = 'hud-wave-toast hidden';
+
+    // Bottom-left subtle HP bar
+    this.hpWrap = document.createElement('div');
+    this.hpWrap.className = 'hud-hp-wrap';
+    const hpHeader = document.createElement('div');
+    hpHeader.className = 'hud-hp-header';
+    const hpLabel = document.createElement('span');
+    hpLabel.textContent = 'SALUD';
+    this.hpText = document.createElement('span');
+    this.hpText.textContent = '100 / 100';
+    hpHeader.append(hpLabel, this.hpText);
+    const hpTrack = document.createElement('div');
+    hpTrack.className = 'hud-hp-track';
+    this.hpFill = document.createElement('div');
+    this.hpFill.className = 'hud-hp-fill';
+    hpTrack.appendChild(this.hpFill);
+    this.hpWrap.append(hpHeader, hpTrack);
+
+    // Subtle controls hint
+    const hint = document.createElement('div');
+    hint.className = 'hud-controls-hint';
+    hint.textContent = 'WASD / FLECHAS • ESC PAUSA';
+
+    this.element.append(
+      xpWrap,
+      topRow,
+      this.bossWrap,
+      this.toastEl,
+      this.hpWrap,
+      hint
+    );
+  }
+
+  private createSlot(isPassive: boolean): SlotRefs {
+    const root = document.createElement('div');
+    root.className = isPassive ? 'hud-slot hud-slot--passive' : 'hud-slot';
+    const img = document.createElement('img');
+    img.className = 'pixel-art hidden';
+    img.draggable = false;
+    const lvl = document.createElement('span');
+    lvl.className = 'hud-slot-lvl hidden';
+    root.append(img, lvl);
+    return { root, img, lvl, lastKey: '' };
+  }
+
+  public show(): void {
+    this.element.classList.remove('hidden');
+  }
+
+  public hide(): void {
+    this.element.classList.add('hidden');
+  }
+
+  public showWaveAlert(text: string): void {
+    if (!text) return;
+    if (this.toastTimeout !== null) {
+      window.clearTimeout(this.toastTimeout);
+      this.toastTimeout = null;
+    }
+    this.lastWaveAlert = text;
+    this.toastEl.textContent = text;
+    this.toastEl.classList.remove('hidden', 'hud-wave-toast--active');
+    // Force reflow so the slide-in animation restarts cleanly
+    void this.toastEl.offsetWidth;
+    this.toastEl.classList.add('hud-wave-toast--active');
+    this.toastTimeout = window.setTimeout(() => {
+      this.toastEl.classList.add('hidden');
+      this.toastEl.classList.remove('hud-wave-toast--active');
+      this.toastTimeout = null;
+    }, 3450);
+  }
+
+  public clearWaveAlert(): void {
+    if (this.toastTimeout !== null) {
+      window.clearTimeout(this.toastTimeout);
+      this.toastTimeout = null;
+    }
+    this.lastWaveAlert = '';
+    this.toastEl.classList.add('hidden');
+    this.toastEl.classList.remove('hud-wave-toast--active');
+  }
+
+  public update(state: HudState): void {
+    // XP bar
+    const xpPct = state.xpToNext > 0 ? Math.min(100, Math.max(0, (state.xp / state.xpToNext) * 100)) : 0;
+    const xpKey = `${Math.floor(state.xp)}/${Math.floor(state.xpToNext)}`;
+    if (xpKey !== this.lastXpKey) {
+      this.lastXpKey = xpKey;
+      this.xpFill.style.width = `${xpPct.toFixed(1)}%`;
+      this.xpNums.textContent = `${formatInt(state.xp)} / ${formatInt(state.xpToNext)} XP`;
+    }
+    if (state.level !== this.lastLevel) {
+      this.lastLevel = state.level;
+      this.xpLvl.textContent = `NV ${state.level}`;
+    }
+
+    // Clock
+    const sec = Math.floor(state.elapsedSec);
+    if (sec !== this.lastSec) {
+      this.lastSec = sec;
+      this.clockCur.textContent = formatTime(sec);
+      this.clockEl.classList.toggle('hud-clock--danger', state.elapsedSec >= state.targetDurationSec - 60);
+    }
+    const targetSec = Math.floor(state.targetDurationSec);
+    if (targetSec !== this.lastTargetSec) {
+      this.lastTargetSec = targetSec;
+      this.clockTarget.textContent = `/ ${formatTime(targetSec)}`;
+    }
+
+    // Kills & scrap
+    if (state.kills !== this.lastKills) {
+      this.lastKills = state.kills;
+      this.killsVal.textContent = formatInt(state.kills);
+    }
+    if (state.scrap !== this.lastScrap) {
+      this.lastScrap = state.scrap;
+      this.scrapVal.textContent = formatInt(state.scrap);
+    }
+
+    // Mute icon
+    if (state.muted !== this.lastMuted) {
+      this.lastMuted = state.muted;
+      this.muteBtn.textContent = state.muted ? '🔇' : '🔊';
+      this.muteBtn.title = state.muted ? 'Activar audio' : 'Silenciar audio';
+    }
+
+    // HP bar
+    const hpCur = Math.max(0, Math.ceil(state.hp));
+    const hpMax = Math.max(1, Math.ceil(state.maxHp));
+    const hpKey = `${hpCur}/${hpMax}`;
+    if (hpKey !== this.lastHpKey) {
+      this.lastHpKey = hpKey;
+      const pct = Math.min(100, Math.max(0, (state.hp / state.maxHp) * 100));
+      this.hpFill.style.width = `${pct.toFixed(1)}%`;
+      this.hpText.textContent = `${hpCur} / ${hpMax}`;
+      this.hpWrap.classList.toggle('hud-hp-wrap--low', pct <= 30);
+    }
+
+    // Weapon slots
+    this.updateWeaponSlots(state.weapons);
+    // Passive slots
+    this.updatePassiveSlots(state.passives);
+
+    // Boss HP bar
+    if (state.activeBoss && state.activeBoss.hp > 0) {
+      const bHp = Math.ceil(state.activeBoss.hp);
+      const bMax = Math.max(1, Math.ceil(state.activeBoss.maxHp));
+      const bKey = `${state.activeBoss.name}:${bHp}/${bMax}`;
+      if (bKey !== this.lastBossKey) {
+        this.lastBossKey = bKey;
+        this.bossWrap.classList.remove('hidden');
+        this.bossName.textContent = `⚠ ${state.activeBoss.name}`;
+        this.bossHpText.textContent = `${formatInt(bHp)} / ${formatInt(bMax)}`;
+        const pct = Math.min(100, Math.max(0, (state.activeBoss.hp / bMax) * 100));
+        this.bossFill.style.width = `${pct.toFixed(1)}%`;
+      }
+    } else if (this.lastBossKey !== '') {
+      this.lastBossKey = '';
+      this.bossWrap.classList.add('hidden');
+    }
+
+    // Wave alert passed via HudState
+    if (state.waveAlert && state.waveAlert !== this.lastWaveAlert) {
+      this.showWaveAlert(state.waveAlert);
+    }
+  }
+
+  private updateWeaponSlots(weapons: WeaponInstance[]): void {
+    for (let i = 0; i < MAX_SLOTS; i++) {
+      const slot = this.weaponSlots[i];
+      const item = weapons[i];
+      if (!item) {
+        if (slot.lastKey !== 'empty') {
+          slot.lastKey = 'empty';
+          slot.root.className = 'hud-slot';
+          slot.root.title = '';
+          slot.img.classList.add('hidden');
+          slot.lvl.classList.add('hidden');
+        }
+        continue;
+      }
+      const key = `${item.id}:${item.level}:${item.evolved ? 1 : 0}`;
+      if (key === slot.lastKey) continue;
+      slot.lastKey = key;
+      const wDef = getWeaponById(item.id);
+      slot.root.className = item.evolved
+        ? 'hud-slot hud-slot--filled hud-slot--evolved'
+        : 'hud-slot hud-slot--filled';
+      slot.root.title = item.evolved ? `★ ${wDef.name} (Evolucionada)` : `${wDef.name} (Nv ${item.level})`;
+      slot.img.src = this.icons.getWeaponIconUrl(item.id);
+      slot.img.alt = wDef.name;
+      slot.img.classList.remove('hidden');
+      slot.lvl.textContent = item.evolved ? '★' : String(item.level);
+      slot.lvl.classList.remove('hidden');
+    }
+  }
+
+  private updatePassiveSlots(passives: PassiveInstance[]): void {
+    for (let i = 0; i < MAX_SLOTS; i++) {
+      const slot = this.passiveSlots[i];
+      const item = passives[i];
+      if (!item) {
+        if (slot.lastKey !== 'empty') {
+          slot.lastKey = 'empty';
+          slot.root.className = 'hud-slot hud-slot--passive';
+          slot.root.title = '';
+          slot.img.classList.add('hidden');
+          slot.lvl.classList.add('hidden');
+        }
+        continue;
+      }
+      const key = `${item.id}:${item.level}`;
+      if (key === slot.lastKey) continue;
+      slot.lastKey = key;
+      const pDef = getPassiveById(item.id);
+      slot.root.className = 'hud-slot hud-slot--passive hud-slot--filled';
+      slot.root.title = `${pDef.name} (Nv ${item.level})`;
+      slot.img.src = this.icons.getPassiveIconUrl(item.id);
+      slot.img.alt = pDef.name;
+      slot.img.classList.remove('hidden');
+      slot.lvl.textContent = String(item.level);
+      slot.lvl.classList.remove('hidden');
+    }
+  }
+
+  public dispose(): void {
+    this.clearWaveAlert();
+  }
+}

@@ -1,0 +1,73 @@
+# Outbreak Survivors — Horda Zombie
+
+Juego de supervivencia de hordas *pixel-art* estilo *Vampire Survivors* en el navegador. Construido con TypeScript, Vite, Canvas 2D y audio sintético Web Audio API, sin dependencias pesadas en tiempo de ejecución.
+
+## Características
+
+- **4 supervivientes jugables** con armas iniciales y bonificaciones únicas (Elena, Marcus, Lin y Rico).
+- **2 escenarios** con ambientación, paletas y hordas diferenciadas: **Autopista** (`highway`) y **Hospital** (`hospital`).
+- **8 armas base y 8 evoluciones devastadoras** al combinar el arma a nivel 8 con su pasiva correspondiente y abrir un cofre de jefe.
+- **11 objetos pasivos**, barriles/cajas destructibles, objetos tácticos (`medkit`, imán, bomba EMP, granada criogénica) y jefes finales.
+- **Tienda de mejoras permanentes** guardada en `localStorage` usando chatarra (`scrap`).
+- **Controles táctiles** (joystick virtual) para móvil y pantalla completa adaptable.
+
+## Controles
+
+| Acción | Escritorio | Móvil / Táctil |
+| --- | --- | --- |
+| Moverse | `WASD` o flechas | Joystick virtual en pantalla |
+| Pausa | `Esc` o `P` | Botón de pausa en HUD |
+| Silenciar audio | `M` o botón de sonido | Botón de sonido en HUD |
+| Reroll (en subida de nivel) | Clic en botón Reroll | Toque en botón Reroll |
+
+## Las 8 evoluciones de armas
+
+Lleva el arma base a **nivel 8**, obtén la **pasiva requerida** y recoge un **cofre** para evolucionarla:
+
+| Arma base | Pasiva requerida | Evolución | Efecto destacado |
+| --- | --- | --- | --- |
+| **Machete Oxidado** (`machete`) | Botiquín (`med_pouch`) | **Sierra Sangrienta** (`bloodsaw`) | Tajos carmesí con críticos y curación al criticar |
+| **Pistola 9mm** (`pistol`) | Adrenalina (`adrenaline`) | **Subfusil Vector** (`vector`) | Ráfagas ultrarrápidas con perforación |
+| **Cuchillos Arrojadizos** (`knives`) | Cañón Estriado (`rifled_barrel`) | **Lluvia de Agujas** (`needlestorm`) | Torrente continuo de proyectiles veloces |
+| **Cóctel Molotov** (`molotov`) | Tanque de Napalm (`napalm_tank`) | **Infierno Químico** (`napalm_hell`) | Charcos de napalm azul que se desplazan hacia ti |
+| **Sierras Orbitales** (`saws`) | Batería de Litio (`lithium_battery`) | **Anillo Triturador** (`shredder_ring`) | Anillo orbital permanente de sierras en llamas |
+| **Nube de Cloro** (`chlorine`) | Suero Regenerador (`regen_serum`) | **Plaga Inversa** (`bio_plague`) | Bio-aura carmesí extensa con robo de vida |
+| **Bobina Tesla** (`tesla`) | Doble Cargador (`double_mag`) | **Tormenta EMP** (`emp_storm`) | Rayos dobles con aturdimiento y empuje |
+| **Escopeta Recortada** (`shotgun`) | Munición Hueca (`hollow_ammo`) | **Cañón de Metralla** (`shrapnel_cannon`) | Anillo explosivo 360° de metralla perforante |
+
+*(Consulta la lista exacta y descripciones detalladas en `src/data/weapons.ts` dentro del juego.)*
+
+## Desarrollo local
+
+Requisitos: Node.js 20+ (recomendado 22) y npm.
+
+```bash
+npm install
+npm run dev
+```
+
+Compilar y comprobar tipos:
+
+```bash
+npm run build
+npm run preview
+```
+
+## Publicar en GitHub Pages
+
+El repositorio incluye un flujo automático en `.github/workflows/deploy.yml` y `vite.config.ts` configurado con `base: './'`.
+
+1. Crea un repositorio nuevo en GitHub (por ejemplo `outbreak-survivors`).
+2. Sube el proyecto a la rama `main`:
+   ```bash
+   git add .
+   git commit -m "feat: initial Outbreak Survivors release"
+   git branch -M main
+   git remote add origin https://github.com/<tu-usuario>/outbreak-survivors.git
+   git push -u origin main
+   ```
+3. En GitHub, abre **Settings → Pages**.
+4. En **Build and deployment → Source**, selecciona **GitHub Actions**.
+5. Cada `push` a `main` ejecutará `npm ci`, `npm run build` y publicará `./dist` automáticamente.
+6. Cuando finalice el workflow en la pestaña **Actions**, tu juego estará disponible en:
+   `https://<tu-usuario>.github.io/outbreak-survivors/`
