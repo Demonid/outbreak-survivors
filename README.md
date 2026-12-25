@@ -1,8 +1,11 @@
 # Outbreak Survivors — Horda Zombie
 
-Juego de supervivencia de hordas *pixel-art* estilo *Vampire Survivors* en el navegador. Construido con TypeScript, Vite, Canvas 2D y audio sintético Web Audio API, sin dependencias pesadas en tiempo de ejecución.
+Juego de supervivencia de hordas **3D WebGL (low-poly / voxel isométrico)** estilo *Vampire Survivors* en el navegador. Construido con TypeScript, Vite, **Three.js** (con fallback automático a Canvas 2D), overlay proyectado para daño/HUD y audio sintético Web Audio API.
 
 ## Características
+
+- **Gráficos 3D WebGL en Three.js**: iluminación dinámica, sombras suaves (`PCFSoftShadowMap`), niebla atmosférica (`FogExp2`), farolas/estrobos, modelos articulados para los 4 supervivientes y 2 jefes, e instanciación optimizada para cientos de zombis y efectos visuales.
+- **3 ángulos de cámara en vivo**: **Isométrica**, **Táctica** y **Cenital** (cambia con `C` o el botón `3D` del HUD).
 
 - **4 supervivientes jugables** con armas iniciales y bonificaciones únicas (Elena, Marcus, Lin y Rico).
 - **2 escenarios** con ambientación, paletas y hordas diferenciadas: **Autopista** (`highway`) y **Hospital** (`hospital`).
@@ -18,6 +21,7 @@ Juego de supervivencia de hordas *pixel-art* estilo *Vampire Survivors* en el na
 | Moverse | `WASD` o flechas | Joystick virtual en pantalla |
 | Pausa | `Esc` o `P` | Botón de pausa en HUD |
 | Silenciar audio | `M` o botón de sonido | Botón de sonido en HUD |
+| Cambiar cámara 3D | `C` o botón `3D` | Botón `3D` en HUD |
 | Reroll (en subida de nivel) | Clic en botón Reroll | Toque en botón Reroll |
 
 ## Las 8 evoluciones de armas

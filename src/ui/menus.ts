@@ -145,9 +145,21 @@ export class MenusView {
     const topBadge = document.createElement('div');
     topBadge.className = 'title-top-badge';
 
+    const leftBadges = document.createElement('div');
+    leftBadges.style.display = 'flex';
+    leftBadges.style.alignItems = 'center';
+    leftBadges.style.gap = '6px';
+    leftBadges.style.flexWrap = 'wrap';
+
     const bio = document.createElement('div');
     bio.className = 'bio-tag';
     bio.textContent = '☣ ZONA EN CUARENTENA';
+
+    const webgl = document.createElement('div');
+    webgl.className = 'webgl-tag';
+    webgl.textContent = '◆ 3D WEBGL';
+
+    leftBadges.append(bio, webgl);
 
     const rightControls = document.createElement('div');
     rightControls.style.display = 'flex';
@@ -165,7 +177,7 @@ export class MenusView {
     });
     rightControls.appendChild(muteBtn);
 
-    topBadge.append(bio, rightControls);
+    topBadge.append(leftBadges, rightControls);
     card.appendChild(topBadge);
 
     // Logo

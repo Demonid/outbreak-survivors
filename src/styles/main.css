@@ -134,9 +134,17 @@ img.pixel-art {
   height: 100%;
   display: block;
   background: var(--bg-base);
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
   touch-action: none;
+}
+
+#overlay-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
 }
 
 #ui-root {
@@ -435,10 +443,53 @@ img.pixel-art {
 }
 
 .btn-lg {
-  padding: 14px 28px;
-  font-family: var(--font-display);
-  font-size: 13px;
-  letter-spacing: 0.04em;
+  padding: 13px 28px;
+  font-family: var(--font-ui);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.btn-cam {
+  height: 36px;
+  padding: 0 9px;
+  border-radius: var(--radius-xs);
+  border: 2px solid rgba(56, 189, 248, 0.55);
+  background: rgba(10, 14, 22, 0.88);
+  color: var(--cyan-bright);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  pointer-events: auto;
+  transition: border-color 0.12s, background-color 0.12s, transform 0.1s, box-shadow 0.12s;
+  white-space: nowrap;
+}
+
+.btn-cam:hover {
+  border-color: var(--cyan-bright);
+  background: rgba(18, 28, 42, 0.96);
+  box-shadow: 0 0 12px var(--cyan-glow);
+  transform: translateY(-1px);
+}
+
+.webgl-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--cyan-bright);
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 3px;
 }
 
 .btn-sm {
@@ -785,11 +836,12 @@ img.pixel-art {
 }
 
 .hud-boss-name {
-  font-family: var(--font-display);
-  font-size: 10px;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 700;
   color: #fecaca;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -833,13 +885,14 @@ img.pixel-art {
   border-right-width: 6px;
   border-radius: var(--radius-xs);
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.8), 0 0 24px rgba(245, 158, 11, 0.35);
-  font-family: var(--font-display);
-  font-size: 11px;
-  line-height: 1.5;
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
   color: var(--gold-bright);
   text-align: center;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.08em;
   z-index: 15;
   pointer-events: none;
 }
@@ -1129,10 +1182,11 @@ img.pixel-art {
 
 .sub-title {
   margin: 0;
-  font-family: var(--font-display);
-  font-size: clamp(12px, 2.2vw, 17px);
+  font-family: var(--font-ui);
+  font-size: clamp(18px, 2.6vw, 24px);
+  font-weight: 700;
   color: var(--toxic-bright);
-  letter-spacing: 0.04em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
@@ -1622,9 +1676,10 @@ img.pixel-art {
 
 .modal-title {
   margin: 0;
-  font-family: var(--font-display);
-  font-size: clamp(14px, 2.6vw, 20px);
-  letter-spacing: 0.05em;
+  font-family: var(--font-ui);
+  font-size: clamp(20px, 3vw, 28px);
+  font-weight: 700;
+  letter-spacing: 0.09em;
   text-transform: uppercase;
   color: var(--toxic-bright);
 }
@@ -1838,11 +1893,12 @@ img.pixel-art {
   border-radius: 4px;
   background: linear-gradient(90deg, rgba(245, 158, 11, 0.15), rgba(251, 191, 36, 0.35), rgba(245, 158, 11, 0.15));
   border: 2px solid var(--gold-bright);
-  font-family: var(--font-display);
-  font-size: 12px;
+  font-family: var(--font-ui);
+  font-size: 16px;
+  font-weight: 700;
   color: var(--gold-bright);
   text-align: center;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.09em;
   text-shadow: 0 0 12px var(--gold-glow);
 }
 
@@ -2168,13 +2224,19 @@ img.pixel-art {
     font-size: 14px;
   }
 
+  .btn-cam {
+    height: 30px;
+    padding: 0 7px;
+    font-size: 10px;
+  }
+
   .hud-boss {
     top: 112px;
   }
 
   .hud-wave-toast {
     top: 170px;
-    font-size: 9px;
+    font-size: 12px;
     padding: 8px 14px;
   }
 

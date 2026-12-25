@@ -5,6 +5,7 @@ import { createPixelImg, formatInt, formatTime, type IconProvider } from './icon
 export interface HudCallbacks {
   onToggleMute: () => void;
   onTogglePause: () => void;
+  onCycleCamera?: () => void;
 }
 
 const MAX_SLOTS = 6;
@@ -34,6 +35,7 @@ export class HudView {
 
   private killsVal!: HTMLSpanElement;
   private scrapVal!: HTMLSpanElement;
+  private camBtn!: HTMLButtonElement;
   private muteBtn!: HTMLButtonElement;
   private pauseBtn!: HTMLButtonElement;
 
@@ -150,6 +152,17 @@ export class HudView {
     this.scrapVal.textContent = '0';
     scrapPill.append(scrapIcon, this.scrapVal);
 
+    this.camBtn = document.createElement('button');
+    this.camBtn.type = 'button';
+    this.camBtn.className = 'btn-cam';
+    this.camBtn.title = 'Cambiar cámara 3D (C)';
+    this.camBtn.setAttribute('aria-label', 'Cambiar ángulo de cámara');
+    this.camBtn.textContent = '🎥 3D';
+    this.camBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.callbacks.onCycleCamera?.();
+    });
+
     this.muteBtn = document.createElement('button');
     this.muteBtn.type = 'button';
     this.muteBtn.className = 'btn-icon';
@@ -172,7 +185,7 @@ export class HudView {
       this.callbacks.onTogglePause();
     });
 
-    topRight.append(killsPill, scrapPill, this.muteBtn, this.pauseBtn);
+    topRight.append(killsPill, scrapPill, this.camBtn, this.muteBtn, this.pauseBtn);
     topRow.append(loadout, clockWrap, topRight);
 
     // Center-top Boss HP Bar
@@ -216,7 +229,7 @@ export class HudView {
     // Subtle controls hint
     const hint = document.createElement('div');
     hint.className = 'hud-controls-hint';
-    hint.textContent = 'WASD / FLECHAS • ESC PAUSA';
+    hint.textContent = 'WASD / FLECHAS • C CÁMARA • ESC PAUSA';
 
     this.element.append(
       xpWrap,

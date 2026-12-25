@@ -1,0 +1,347 @@
+// Transparent 2D Canvas overlay projected from the Three.js 3D camera.
+// Draws razor-sharp floating damage numbers, world-space HP bars, off-screen chest arrows,
+// vignette, EMP flash, cryo frost tint, and virtual touch joystick.
+
+import * as THREE from 'three';
+import type { PickupEntity, RenderState } from '../game/types';
+import type { SpriteAtlas } from '../graphics/spriteAtlas';
+import { toWorldX, toWorldZ } from './constants3d';
+
+interface ProjectedPoint {
+  x: number;
+  y: number;
+  visible: boolean;
+}
+
+export class Overlay2D {
+  private readonly canvas: HTMLCanvasElement;
+  private readonly ctx: CanvasRenderingContext2D;
+  private readonly atlas: SpriteAtlas;
+  private readonly projVec = new THREE.Vector3();
+
+  private width = 1280;
+  private height = 720;
+  private dpr = 1;
+
+  constructor(canvas: HTMLCanvasElement, atlas: SpriteAtlas) {
+    this.canvas = canvas;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Could not acquire 2D overlay canvas context');
+    }
+    this.ctx = ctx;
+    this.atlas = atlas;
+    this.resize();
+  }
+
+  public resize(width?: number, height?: number): void {
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = this.canvas.getBoundingClientRect();
+    const w = Math.max(1, Math.floor(width ?? (rect.width || window.innerWidth)));
+    const h = Math.max(1, Math.floor(height ?? (rect.height || window.innerHeight)));
+    this.width = w;
+    this.height = h;
+    this.canvas.width = Math.floor(w * this.dpr);
+    this.canvas.height = Math.floor(h * this.dpr);
+    this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.ctx.imageSmoothingEnabled = false;
+  }
+
+  public render(state: RenderState, camera: THREE.PerspectiveCamera): void {
+    const ctx = this.ctx;
+    const w = this.width;
+    const h = this.height;
+
+    ctx.clearRect(0, 0, w, h);
+
+    // 1. Subtle atmospheric vignette, cryo tint, and EMP flash behind HUD text
+    this.drawAtmosphericOverlays(ctx, state, w, h);
+
+    // 2. Micro HP bars for damaged non-boss enemies
+    this.drawEnemyHpBars(ctx, state, camera, w, h);
+
+    // 3. World-space player HP bar
+    this.drawPlayerHpBar(ctx, state, camera);
+
+    // 4. Active boss world-space mini HP bar + golden chevron
+    if (state.activeBoss && !state.activeBoss.dead) {
+      this.drawBossWorldBar(ctx, state, camera);
+    }
+
+    // 5. Floating damage numbers projected from 3D world space
+    this.drawDamageNumbers(ctx, state, camera, w, h);
+
+    // 6. Pulsing off-screen directional arrows pointing to unclaimed Supply Chests
+    this.drawOffscreenChestArrows(ctx, state.pickups, camera, w, h, state.elapsedSec);
+
+    // 7. Virtual touch joystick
+    if (state.touchJoystick?.active) {
+      this.drawTouchJoystick(ctx, state.touchJoystick);
+    }
+  }
+
+  private project(wx: number, wy: number, wz: number, camera: THREE.PerspectiveCamera): ProjectedPoint {
+    this.projVec.set(wx, wy, wz).project(camera);
+    if (this.projVec.z < -1 || this.projVec.z > 1) {
+      return { x: 0, y: 0, visible: false };
+    }
+    return {
+      x: (this.projVec.x * 0.5 + 0.5) * this.width,
+      y: (-this.projVec.y * 0.5 + 0.5) * this.height,
+      visible: true,
+    };
+  }
+
+  private drawPlayerHpBar(ctx: CanvasRenderingContext2D, state: RenderState, camera: THREE.PerspectiveCamera): void {
+    const px = toWorldX(state.player.x);
+    const pz = toWorldZ(state.player.y);
+    const pt = this.project(px, 0.15, pz + 0.9, camera);
+    if (!pt.visible) return;
+
+    const bw = 46;
+    const bh = 6;
+    const bx = Math.round(pt.x - bw / 2);
+    const by = Math.round(pt.y);
+    const pct = Math.max(0, Math.min(1, state.player.stats.hp / Math.max(1, state.player.stats.maxHp)));
+
+    ctx.fillStyle = 'rgba(8, 10, 14, 0.88)';
+    ctx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
+    ctx.fillStyle = '#1f2937';
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.fillStyle = pct > 0.55 ? '#84cc16' : pct > 0.28 ? '#f59e0b' : '#dc2626';
+    ctx.fillRect(bx, by, Math.round(bw * pct), bh);
+  }
+
+  private drawBossWorldBar(ctx: CanvasRenderingContext2D, state: RenderState, camera: THREE.PerspectiveCamera): void {
+    const boss = state.activeBoss!;
+    const bxWorld = toWorldX(boss.x);
+    const bzWorld = toWorldZ(boss.y);
+    const height = boss.type === 'patient_zero' ? 4.0 : 3.2;
+    const pt = this.project(bxWorld, height, bzWorld, camera);
+    if (!pt.visible) return;
+
+    const bw = 72;
+    const bh = 7;
+    const x = Math.round(pt.x - bw / 2);
+    const y = Math.round(pt.y);
+    const pct = Math.max(0, Math.min(1, boss.hp / Math.max(1, boss.maxHp)));
+
+    // Small floating golden crown
+    const pulse = Math.abs(Math.sin(state.elapsedSec * 4.5)) * 3;
+    const cy = y - 6 - pulse;
+    const cx = pt.x;
+    ctx.fillStyle = '#facc15';
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(cx - 8, cy);
+    ctx.lineTo(cx - 10, cy - 8);
+    ctx.lineTo(cx - 4, cy - 4);
+    ctx.lineTo(cx, cy - 10);
+    ctx.lineTo(cx + 4, cy - 4);
+    ctx.lineTo(cx + 10, cy - 8);
+    ctx.lineTo(cx + 8, cy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(8, 10, 14, 0.9)';
+    ctx.fillRect(x - 1, y - 1, bw + 2, bh + 2);
+    ctx.fillStyle = '#1f2937';
+    ctx.fillRect(x, y, bw, bh);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(x, y, Math.round(bw * pct), bh);
+  }
+
+  private drawEnemyHpBars(
+    ctx: CanvasRenderingContext2D,
+    state: RenderState,
+    camera: THREE.PerspectiveCamera,
+    w: number,
+    h: number
+  ): void {
+    let drawn = 0;
+    for (let i = 0; i < state.enemies.length && drawn < 60; i++) {
+      const e = state.enemies[i];
+      if (e.dead || e.isBoss || e.hp >= e.maxHp) continue;
+      const eHeight = e.type === 'brute' ? 2.4 : e.type === 'bloater' ? 2.0 : e.type === 'hound' ? 1.15 : 1.85;
+      const pt = this.project(toWorldX(e.x), eHeight, toWorldZ(e.y), camera);
+      if (!pt.visible || pt.x < -30 || pt.x > w + 30 || pt.y < -30 || pt.y > h + 30) continue;
+
+      const bw = e.type === 'brute' || e.type === 'bloater' ? 32 : 24;
+      const bh = 3.5;
+      const pct = Math.max(0, e.hp / Math.max(1, e.maxHp));
+      const x = pt.x - bw / 2;
+      const y = pt.y;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';
+      ctx.fillRect(x - 1, y - 1, bw + 2, bh + 2);
+      ctx.fillStyle = e.freezeTimer > 0 ? '#38bdf8' : '#dc2626';
+      ctx.fillRect(x, y, bw * pct, bh);
+      drawn++;
+    }
+  }
+
+  private drawDamageNumbers(
+    ctx: CanvasRenderingContext2D,
+    state: RenderState,
+    camera: THREE.PerspectiveCamera,
+    w: number,
+    h: number
+  ): void {
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    for (let i = 0; i < state.damageNumbers.length; i++) {
+      const n = state.damageNumbers[i];
+      const lifeRatio = Math.max(0, n.life / Math.max(0.01, n.maxLife));
+      const rise = (1 - lifeRatio) * 1.4;
+      const pt = this.project(toWorldX(n.x), 1.65 + rise, toWorldZ(n.y), camera);
+      if (!pt.visible || pt.x < -50 || pt.x > w + 50 || pt.y < -50 || pt.y > h + 50) continue;
+
+      const size = Math.round(14 * n.scale);
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, lifeRatio * 1.55);
+      ctx.font = `700 ${size}px "Chakra Petch", "Press Start 2P", monospace`;
+      ctx.lineWidth = 3.8;
+      ctx.strokeStyle = 'rgba(6, 8, 12, 0.94)';
+      ctx.strokeText(n.text, pt.x, pt.y);
+      ctx.fillStyle = n.color;
+      ctx.fillText(n.text, pt.x, pt.y);
+      ctx.restore();
+    }
+  }
+
+  private drawOffscreenChestArrows(
+    ctx: CanvasRenderingContext2D,
+    pickups: PickupEntity[],
+    camera: THREE.PerspectiveCamera,
+    w: number,
+    h: number,
+    elapsedSec: number
+  ): void {
+    const pad = 44;
+    const cx = w / 2;
+    const cy = h / 2;
+    const chestSprite = this.atlas.getPickupSprite('chest');
+
+    for (let i = 0; i < pickups.length; i++) {
+      const p = pickups[i];
+      if (p.type !== 'chest') continue;
+
+      this.projVec.set(toWorldX(p.x), 0.7, toWorldZ(p.y)).project(camera);
+      let sx = (this.projVec.x * 0.5 + 0.5) * w;
+      let sy = (-this.projVec.y * 0.5 + 0.5) * h;
+
+      // Flip vector cleanly if chest is behind camera plane
+      if (this.projVec.z > 1) {
+        sx = w - sx;
+        sy = h - sy;
+      }
+
+      if (this.projVec.z >= -1 && this.projVec.z <= 1 && sx >= pad && sx <= w - pad && sy >= pad && sy <= h - pad) {
+        continue;
+      }
+
+      const ang = Math.atan2(sy - cy, sx - cx);
+      const maxX = cx - pad;
+      const maxY = cy - pad - 18;
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
+      const t = Math.min(
+        Math.abs(cos) > 0.001 ? maxX / Math.abs(cos) : Infinity,
+        Math.abs(sin) > 0.001 ? maxY / Math.abs(sin) : Infinity
+      );
+      const ax = cx + cos * t;
+      const ay = cy + sin * t;
+      const pulse = 0.88 + Math.sin(elapsedSec * 9) * 0.12;
+
+      ctx.save();
+      ctx.translate(ax, ay);
+      ctx.scale(pulse, pulse);
+
+      ctx.fillStyle = 'rgba(12, 14, 20, 0.9)';
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(chestSprite, -11, -9, 22, 18);
+
+      ctx.rotate(ang);
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.moveTo(28, 0);
+      ctx.lineTo(20, -6);
+      ctx.lineTo(20, 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  private drawAtmosphericOverlays(
+    ctx: CanvasRenderingContext2D,
+    state: RenderState,
+    w: number,
+    h: number
+  ): void {
+    // Subtle dark radial vignette framing the 3D scene
+    const rOuter = Math.max(w, h) * 0.74;
+    const vig = ctx.createRadialGradient(w / 2, h / 2, rOuter * 0.45, w / 2, h / 2, rOuter);
+    vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vig.addColorStop(1, state.stageId === 'hospital' ? 'rgba(5, 11, 14, 0.56)' : 'rgba(6, 9, 14, 0.52)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, w, h);
+
+    // Cryo ice-blue frost border
+    if (state.cryoTimer > 0) {
+      const a = Math.min(0.24, state.cryoTimer * 0.08);
+      ctx.fillStyle = `rgba(56, 189, 248, ${a * 0.6})`;
+      ctx.fillRect(0, 0, w, h);
+
+      const frost = ctx.createRadialGradient(w / 2, h / 2, rOuter * 0.34, w / 2, h / 2, rOuter);
+      frost.addColorStop(0, 'rgba(186, 230, 253, 0)');
+      frost.addColorStop(1, `rgba(125, 211, 252, ${a * 1.65})`);
+      ctx.fillStyle = frost;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    // EMP bright flash
+    if (state.empFlash > 0) {
+      ctx.fillStyle = `rgba(224, 242, 254, ${Math.min(0.82, state.empFlash)})`;
+      ctx.fillRect(0, 0, w, h);
+    }
+  }
+
+  private drawTouchJoystick(
+    ctx: CanvasRenderingContext2D,
+    joy: NonNullable<RenderState['touchJoystick']>
+  ): void {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(joy.originX, joy.originY, 44, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    const dx = joy.curX - joy.originX;
+    const dy = joy.curY - joy.originY;
+    const dist = Math.hypot(dx, dy);
+    const maxR = 36;
+    const tx = dist > maxR ? joy.originX + (dx / dist) * maxR : joy.curX;
+    const ty = dist > maxR ? joy.originY + (dy / dist) * maxR : joy.curY;
+
+    ctx.fillStyle = 'rgba(132, 204, 22, 0.62)';
+    ctx.strokeStyle = 'rgba(236, 252, 203, 0.85)';
+    ctx.beginPath();
+    ctx.arc(tx, ty, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+}

@@ -32,6 +32,7 @@ export interface UIManagerCallbacks {
   onRestart: () => void;
   onExitToMenu: () => void;
   onToggleMute: () => void;
+  onCycleCamera?: () => void;
   onUiClick?: () => void;
   onChestTick?: () => void;
   onChestReveal?: (hasEvolution: boolean) => void;
@@ -74,6 +75,10 @@ export class UIManager {
         } else if (this.phase === 'paused') {
           this.callbacks.onResume();
         }
+      },
+      onCycleCamera: () => {
+        click();
+        this.callbacks.onCycleCamera?.();
       },
     });
 

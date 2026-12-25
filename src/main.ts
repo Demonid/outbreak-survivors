@@ -12,13 +12,30 @@ import {
   setMuted,
   unlockCharacter,
 } from './game/storage';
-import type { CharacterId, GamePhase, SaveData, StageId, TouchJoystickState, UpgradeId } from './game/types';
+import type {
+  CharacterId,
+  GamePhase,
+  RenderState,
+  SaveData,
+  StageId,
+  TouchJoystickState,
+  UpgradeId,
+} from './game/types';
 import { Renderer } from './graphics/renderer';
 import { SpriteAtlas } from './graphics/spriteAtlas';
+import { CAMERA_LABELS, type CameraMode } from './graphics3d/constants3d';
+import { Renderer3D } from './graphics3d/renderer3d';
 import { UIManager } from './ui/uiManager';
+
+interface GameRenderer {
+  resize(): void;
+  getViewportSize(): { width: number; height: number };
+  render(state: RenderState): void;
+}
 
 function bootstrap(): void {
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
+  const overlayCanvas = document.getElementById('overlay-canvas') as HTMLCanvasElement | null;
   const uiRoot = document.getElementById('ui-root') as HTMLElement | null;
 
   if (!canvas || !uiRoot) {
@@ -29,7 +46,42 @@ function bootstrap(): void {
 
   const atlas = new SpriteAtlas();
   const sound = new SoundEngine(save.muted);
-  const renderer = new Renderer(canvas, atlas);
+
+  let renderer3d: Renderer3D | null = null;
+  let renderer: GameRenderer;
+  let renderMode: '3d' | '2d' = '2d';
+
+  try {
+    if (!overlayCanvas) {
+      throw new Error('Missing #overlay-canvas for 3D overlay.');
+    }
+    renderer3d = new Renderer3D(canvas, overlayCanvas, atlas);
+    renderer = renderer3d;
+    renderMode = '3d';
+  } catch (err) {
+    console.warn('WebGL 3D unavailable, falling back to 2D Canvas renderer:', err);
+    if (overlayCanvas) {
+      overlayCanvas.style.display = 'none';
+    }
+    canvas.style.imageRendering = 'pixelated';
+    renderer = new Renderer(canvas, atlas);
+    renderMode = '2d';
+  }
+
+  // Expose read-only renderer status for QA verification
+  try {
+    const w = window as unknown as Record<string, unknown>;
+    Object.defineProperty(w, '__OUTBREAK_RENDERER__', {
+      configurable: true,
+      enumerable: false,
+      get: () => ({
+        mode: renderMode,
+        cameraMode: renderer3d ? renderer3d.getCameraMode() : null,
+      }),
+    });
+  } catch {
+    // Ignore if window property cannot be defined
+  }
 
   const playSfxByName = (name: string): void => {
     switch (name) {
@@ -109,6 +161,14 @@ function bootstrap(): void {
 
   let ui!: UIManager;
   let engine!: GameEngine;
+
+  const cycleCamera = (): void => {
+    if (!renderer3d) return;
+    const next: CameraMode = renderer3d.cycleCameraMode();
+    sound.unlock();
+    sound.playUiClick();
+    ui.showWaveAlert(`CÁMARA: ${CAMERA_LABELS[next]}`);
+  };
 
   const syncMute = (muted: boolean): void => {
     save = setMuted(save, muted);
@@ -239,6 +299,7 @@ function bootstrap(): void {
       sound.unlock();
       syncMute(!save.muted);
     },
+    onCycleCamera: cycleCamera,
     onUiClick: () => {
       sound.unlock();
       sound.playUiClick();
@@ -275,7 +336,7 @@ function bootstrap(): void {
   window.addEventListener('pointerdown', unlockOnce, { passive: true });
   window.addEventListener('keydown', unlockOnce, { passive: true });
 
-  // Keyboard movement + mute shortcut
+  // Keyboard movement + mute/camera shortcuts
   const MOVEMENT_KEYS = new Set([
     'KeyW',
     'KeyA',
@@ -291,6 +352,11 @@ function bootstrap(): void {
     if (e.code === 'KeyM' && !e.repeat) {
       sound.unlock();
       syncMute(!save.muted);
+      return;
+    }
+
+    if (e.code === 'KeyC' && !e.repeat && engine.getPhase() === 'playing') {
+      cycleCamera();
       return;
     }
 
@@ -380,13 +446,29 @@ function bootstrap(): void {
       menuPanTime += Math.min(rawDt, 0.05);
       const baseState = engine.getRenderState();
       const stageId = ui.getSelectedStage();
-      renderer.render({
-        ...baseState,
-        stageId,
-        elapsedSec: menuPanTime,
-        cameraX: menuPanTime * 28,
-        cameraY: stageId === 'hospital' ? Math.sin(menuPanTime * 0.25) * 35 : menuPanTime * 10,
-      });
+      const characterId = ui.getSelectedCharacter();
+
+      if (renderMode === '3d') {
+        renderer.render({
+          ...baseState,
+          stageId,
+          elapsedSec: 0,
+          cameraX: 0,
+          cameraY: 0,
+          player: {
+            ...baseState.player,
+            characterId,
+          },
+        });
+      } else {
+        renderer.render({
+          ...baseState,
+          stageId,
+          elapsedSec: menuPanTime,
+          cameraX: menuPanTime * 28,
+          cameraY: stageId === 'hospital' ? Math.sin(menuPanTime * 0.25) * 35 : menuPanTime * 10,
+        });
+      }
     } else {
       engine.update(rawDt);
       renderer.render(engine.getRenderState());
